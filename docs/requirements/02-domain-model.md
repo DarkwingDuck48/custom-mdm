@@ -86,6 +86,7 @@
 | `ApprovalRoute` / `ApprovalStep`    | Маршрут согласования                             |
 | `ApprovalDecision`                  | Решение согласующего + комментарий               |
 | `Notification`                      | Уведомление о событии процесса                   |
+| `Secret`                            | Секрет целевой системы (логин/пароль/токен) — шифртекст (D-23) |
 
 Подробности — в `../architecture/05-security-and-governance.md`. Доступ к
 **конкретным приложениям и атрибутам** — ключевое требование (D-13).
@@ -145,6 +146,7 @@ erDiagram
     DistributionRule ||--o{ DeliveryJob : "run as"
     Version ||--o{ DistributionRule : "published via"
     TargetSystem ||--o{ Subscription : "subscribes"
+    TargetSystem ||--o| Secret : "authenticated by"
     User }o--o{ Role : "granted"
     User ||--o{ ChangeRequest : authors
     ChangeRequest ||--o{ ApprovalStep : routed_as

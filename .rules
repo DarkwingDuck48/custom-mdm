@@ -9,7 +9,7 @@
 - Вся документация, проектирование, схемы и рабочие задачи — в `./docs`.
 
 ## Состояние
-- Этап сбора требований **завершён** (решения D-1…D-21). Проектные вопросы закрыты.
+- Этап сбора требований **завершён** (решения D-1…D-23). Проектные вопросы закрыты.
 - Код **начат** (Phase 0, фундамент): `backend/` (FastAPI + health-check),
   `frontend/` (React + Ant Design), `deploy/` (compose: postgres/redis/backend/frontend).
 - Открыты (не блокируют): **Q-C5** (Essbase — инструмент/формат, после MVP),
@@ -20,11 +20,12 @@
 - **Backend**: Python 3.12+, **FastAPI** + Uvicorn, **Pydantic v2**.
 - **Данные**: **PostgreSQL** (**SQLAlchemy 2.0** async + asyncpg), миграции — **Alembic**.
 - **Redis** — кэш/сессии/очередь/pub-sub; фоновые задачи — Celery или ARQ.
-- **Frontend**: **ReactJS (TypeScript)** + Vite (адаптив + PWA).
+- **Frontend**: **ReactJS (JavaScript)** + Vite (адаптив + PWA).
 - **Развёртывание**: **Docker Compose** (полностью в контейнерах).
 - **Плагины интеграций**: Python extras + entry points (рантайм-выбор).
 - **Архитектура**: **модульный монолит + worker** (модули по bounded contexts); микросервисы — опциональная эволюция; трейсинг — OpenTelemetry.
 - Аутентификация: локальные (JWT/Argon2) в MVP; AD/LDAP/SSO — после MVP.
+- Секреты: инфраструктурные — env/секрет-хранилище; креды интеграций — шифрование на приложении (AES-256-GCM, ключ-мастер вне БД).
 - Логи — `structlog`; тесты — `pytest` + `hypothesis`; линт — `ruff`; типы — mypy/pyright.
 
 ## Ключевые решения (кратко; полный реестр — `docs/requirements/05-open-questions.md`)
@@ -49,16 +50,19 @@
 - **D-19** стек: **Python (FastAPI) + ReactJS** (замена Rust).
 - **D-20** архитектура: **модульный монолит + worker** (модули по bounded contexts); сервисы — по триггерам.
 - **D-21** кэш/очередь: **Redis 8** (AGPLv3); Valkey отклонён.
+- **D-22** язык фронтенда: **JavaScript** (не TypeScript); сборка — Vite.
+- **D-23** секреты интеграций (сервисный аккаунт/токен) — шифруются (AES-256-GCM), ключ-мастер вне БД; внешний vault — позже.
 
 ## Структура кода (план; см. `docs/architecture/02-workspace.md`)
 - Две директории: **`backend/`** (Python/FastAPI) и **`frontend/`** (ReactJS).
-- `backend/` — **модульный монолит**: `src/mdm/modules/{identity,catalog,masterdata,
-  governance,ingestion,distribution,notification}` + `shared/{contracts,expressions,
+- `backend/` — **модульный монолит**: `src/mdm/modules/{auth,metamodel,members,
+  versions,imports,exports,notifications}` + `shared/{contracts,expressions,
   common}` + `platform/` + `api/` + `workers/` + `main.py`.
-- Внутри модуля — слои: `domain`, `application`, `infrastructure`, `api.py`, `public.py`.
-- `frontend/`: React SPA (TS, Vite). `deploy/` — compose/Dockerfile.
-- Правило зависимостей: `api → application → domain`; порты (Protocol) в
-  `application`, реализации — в `infrastructure`.
+- Внутри модуля — папки: `models/`, `repositories/`, `logic/` + `api.py`, `public.py`
+  (одна сущность — один файл).
+- `frontend/`: React SPA (JS, Vite). `deploy/` — compose/Dockerfile.
+- Правило зависимостей: `api → logic → models`; доступ к данным — только через
+  `repositories` (без прямого обращения `logic` к БД).
 - Интеграции — плагины через **entry points** (extras); ядро работает без них.
 
 ## MVP (одной строкой)
@@ -118,4 +122,4 @@ Phase 1 + Phase 2: просмотр/редактирование + доступ�
 - Держать requirements / architecture / roadmap в согласованном состоянии.
 - Сверять зависимости с **таблицей версий** (§14) перед работой с ними.
 - Не читать все документы подряд — использовать карту выше.
-- Для кода придерживаться слоистой структуры пакетов и правила зависимостей.
+- Для кода придерживаться структуры `models`/`repositories`/`logic` и правила зависимостей.

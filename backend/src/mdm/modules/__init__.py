@@ -1,1 +1,1 @@
-"""Модули по bounded contexts (identity, catalog, masterdata, governance, ...)."""
+"""Модули по bounded contexts (auth, metamodel, members, versions, imports, exports, notifications)."""

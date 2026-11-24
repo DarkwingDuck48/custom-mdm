@@ -27,8 +27,8 @@ MVP = **Phase 1 + Phase 2**: просмотр/редактирование сп�
 ## Phase 0. Фундамент (Foundation)
 
 - Открытых блокеров нет; остаётся уточнить только **Q-C5** (Essbase) — после MVP.
-- Скелет workspace: `backend/src/mdm/` — `modules/*` (identity, catalog,
-  masterdata, governance, ingestion, distribution, notification), `shared/*`
+- Скелет workspace: `backend/src/mdm/` — `modules/*` (auth, metamodel, members,
+  versions, imports, exports, notifications), `shared/*`
   (contracts, expressions, common), `platform/`, `api/`, `workers/`,
   `main.py` (см. `architecture/02-workspace.md`).
 - Директории: **`backend/`** (Python/FastAPI), **`frontend/`** (ReactJS).
@@ -112,7 +112,7 @@ MVP = **Phase 1 + Phase 2**: просмотр/редактирование сп�
 | Кэш/очередь     | Redis 8                                   | ✅ D-10/D-21 |
 | Доступ к данным | SQLAlchemy 2.0 (async)                    | ✅ рекоменд. |
 | Миграции        | Alembic                                   | ✅ рекоменд. |
-| Клиент          | ReactJS (TS) + Vite, адаптив + PWA        | ✅ D-19      |
+| Клиент          | ReactJS (JS) + Vite, адаптив + PWA        | ✅ D-19/D-22 |
 | Структура       | `backend/` (Python) + `frontend/` (React) | ✅ D-19      |
 | Архитектура     | Модульный монолит + worker                | ✅ D-20      |
 | Интеграции      | лёгкие — default; прямые — позже          | ✅ D-11      |
@@ -122,3 +122,4 @@ MVP = **Phase 1 + Phase 2**: просмотр/редактирование сп�
 | Расчётные атр.  | выражения (MVP)                           | ✅ D-15      |
 | Аутентификация  | локальные (JWT/Argon2); IdP — после MVP   | ✅ D-13      |
 | Развёртывание   | Docker Compose (контейнеры)               | ✅ D-10      |
+| Секреты интеграций | AES-256-GCM, ключ-мастер вне БД (env)  | ✅ D-23      |

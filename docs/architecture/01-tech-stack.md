@@ -16,7 +16,7 @@
 | Операционный стор  | **PostgreSQL** (свой контейнер)      | ✅ D-10      |
 | Доступ к данным    | **SQLAlchemy 2.0** (async) + Alembic | рекомендация |
 | Кэш/очередь/сессии | **Redis** (свой контейнер)           | ✅ D-10      |
-| Клиент             | **ReactJS (TypeScript)** + Vite      | ✅ D-19      |
+| Клиент             | **ReactJS (JavaScript)** + Vite      | ✅ D-19/D-22 |
 | Интеграции         | Python extras + entry-point плагины  | ✅ D-11      |
 | Логирование        | `structlog`                          | рекомендация |
 | Тесты              | `pytest` + `hypothesis`              | рекомендация |
@@ -55,7 +55,7 @@
 
 ## 6. Frontend
 
-- **ReactJS** + **TypeScript**, сборка — **Vite**.
+- **ReactJS** + **JavaScript** (без TypeScript, D-22), сборка — **Vite**.
 - **TanStack Query** (сеть/кэш), **TanStack Table / AG Grid** + **виртуализация**.
 - Серверная сортировка/фильтрация/пагинация и ленивая загрузка дерева — обязательны.
 - Адаптив + **PWA** (основа мобильной версии, D-5).
@@ -70,7 +70,10 @@
 ## 8. Безопасность
 
 - Аутентификация: JWT (`PyJWT`/`python-jose`) или серверные сессии в Redis.
-- Пароли: **argon2** (`argon2-cffi`/`pwdlib`).
+- Пароли пользователей: **argon2** (`argon2-cffi`/`pwdlib`) — односторонний хеш.
+- **Креды интеграций** (вводятся через UI; логин/пароль/токен): **шифрование на
+  приложении** (envelope, **AES-256-GCM**, `cryptography`); ключ-мастер (KEK) — в
+  env/секрет-хранилище, **вне БД**. Детали — `05-security-and-governance.md` §5.
 - AD/LDAP/SSO — отдельный адаптер (после MVP).
 
 ## 9. Наблюдаемость
@@ -94,8 +97,8 @@
 ## 13. Архитектура бэкенда (D-20)
 
 **Модульный монолит + worker**: единое FastAPI-приложение, модули по bounded
-contexts (`identity/catalog/masterdata/governance/ingestion/distribution/
-notification`), отдельный `worker` для фоновых задач (очередь на Redis).
+contexts (`auth/metamodel/members/versions/imports/exports/notifications`),
+отдельный `worker` для фоновых задач (очередь на Redis).
 Интеграции — плагины (extras/entry points). Микросервисы — опциональная эволюция.
 См. `07-modular-architecture.md`; структура — `02-workspace.md`.
 
@@ -128,6 +131,7 @@ notification`), отдельный `worker` для фоновых задач (о
 | PyJWT               | Backend: JWT                           | ~2.10   | MIT                  | план        |
 | argon2-cffi         | Backend: хеш паролей                   | ~23.1   | MIT                  | план        |
 | pwdlib              | Backend: хеширование (обёртка)         | ~0.2    | MIT                  | план        |
+| cryptography        | Backend: шифрование секретов (AES-GCM) | ~46.0   | Apache-2.0 / BSD-3-Clause | план   |
 | python-multipart    | Backend: загрузка файлов               | ~0.0.20 | Apache-2.0           | план        |
 | httpx               | Backend/тесты: HTTP-клиент             | 0.28    | BSD-3-Clause         | ✅ (test)   |
 | openpyxl            | Backend: Excel (запись/чтение)         | ~3.1    | MIT                  | план        |
@@ -145,11 +149,16 @@ notification`), отдельный `worker` для фоновых задач (о
 | hypothesis          | тесты (property-based)                 | ~6.122  | MPL-2.0              | план        |
 | testcontainers      | тесты (интеграционные)                 | ~4.9    | MIT                  | план        |
 | ruff                | качество кода (lint/format)            | 0.17    | MIT                  | ✅          |
+| import-linter       | качество кода (границы модулей)        | 2.17    | BSD-2-Clause         | ✅          |
+| grimp               | import-linter: граф импортов (транз.)  | 3.20    | BSD-2-Clause         | ✅ (транз.) |
 | mypy                | качество кода (типы)                   | ~1.13   | MIT                  | план        |
 | pyright             | качество кода (типы)                   | ~1.1    | MIT                  | план        |
 | pre-commit          | качество кода (хуки)                   | ~4.0    | MIT                  | план        |
 | uv                  | управление зависимостями               | 0.12    | Apache-2.0 / MIT     | ✅          |
 | uv_build            | backend: build backend (сборка пакета) | 0.12    | Apache-2.0 / MIT     | ✅          |
+
+> `import-linter` (dev) тянет транзитивные `rich` (MIT), `markdown-it-py` (MIT),
+> `mdurl` (MIT) — используются только в инструментах разработки.
 
 ### 14.2. Frontend (npm)
 
@@ -157,11 +166,8 @@ notification`), отдельный `worker` для фоновых задач (о
 | --------------------- | ------------------------------ | ------ | ---------- | ------ |
 | react                 | Frontend: UI                   | 19.3   | MIT        | ✅     |
 | react-dom             | Frontend: рендер               | 19.3   | MIT        | ✅     |
-| typescript            | Frontend: типы                 | 7.0    | Apache-2.0 | ✅     |
 | vite                  | Frontend: сборка               | 8.3    | MIT        | ✅     |
 | @vitejs/plugin-react  | Frontend: сборка (React)       | 6.3    | MIT        | ✅     |
-| @types/react          | Frontend: типы (React)         | 19.3   | MIT        | ✅     |
-| @types/react-dom      | Frontend: типы (React DOM)     | 19.3   | MIT        | ✅     |
 | @tanstack/react-query | Frontend: сеть/кэш             | 5.108  | MIT        | ✅     |
 | @tanstack/react-table | Frontend: таблицы              | ~8.20  | MIT        | план   |
 | ag-grid-community     | Frontend: грид (виртуализация) | ~33    | MIT        | план   |

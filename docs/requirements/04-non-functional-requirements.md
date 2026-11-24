@@ -89,7 +89,7 @@
 
 - **NFR-10.1** Backend — **Python 3.12+**; фреймворк — **FastAPI** (ASGI).
 - **NFR-10.2** Типы: строгая типизация (`type hints` + mypy/pyright).
-- **NFR-10.3** Frontend — **ReactJS (TypeScript)**.
+- **NFR-10.3** Frontend — **ReactJS (JavaScript)**; без TypeScript (D-22).
 - **NFR-10.4** Данные: **SQLAlchemy 2.0** (async) + Alembic; драйвер PostgreSQL.
 
 ## NFR-11. Архитектура (D-20)

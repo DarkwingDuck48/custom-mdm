@@ -27,11 +27,33 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "mdm"
 
+[tool.importlinter]
+root_package = "mdm"
+
+# Слои внутри каждого модуля: api → logic → repositories → models.
+[[tool.importlinter.contracts]]
+name = "Слои внутри модуля (api → logic → repositories → models)"
+type = "layers"
+containers = ["mdm.modules.*"]
+layers = ["api", "logic", "repositories", "models"]
+
+# Модули общаются только через public.py — без чужих внутренностей.
+[[tool.importlinter.contracts]]
+name = "Между модулями — только public.py"
+type = "forbidden"
+source_modules = ["mdm.modules.*"]
+forbidden_modules = [
+    "mdm.modules.*.models",
+    "mdm.modules.*.logic",
+    "mdm.modules.*.repositories",
+    "mdm.modules.*.api",
+]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
 [dependency-groups]
-dev = ["ruff>=0.17.6"]
+dev = ["import-linter>=2.17", "ruff>=0.17.6"]
 test = ["httpx>=0.28.1", "pytest>=9.2.0", "pytest-asyncio>=1.5.0"]

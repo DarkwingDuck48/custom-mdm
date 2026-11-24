@@ -10,7 +10,7 @@ Essbase). Замещает и дополняет Oracle DRM: приём НСИ �
 ## Стек
 
 - **Backend**: Python 3.12+, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2.0 (async) + asyncpg.
-- **Frontend**: ReactJS + TypeScript (Vite), Ant Design, TanStack Query, axios.
+- **Frontend**: ReactJS + JavaScript (Vite), Ant Design, TanStack Query, axios.
 - **Данные**: PostgreSQL (операционный стор), Redis (кэш/очередь).
 - **Развёртывание**: Docker Compose.
 
@@ -19,7 +19,7 @@ Essbase). Замещает и дополняет Oracle DRM: приём НСИ �
 ```
 custom-mdm/
 ├── backend/     # Python/FastAPI (модульный монолит + worker)
-├── frontend/    # React (TS, Vite) SPA
+├── frontend/    # React (JS, Vite) SPA
 ├── deploy/      # docker-compose и сопутствующее
 └── docs/        # требования, архитектура, roadmap
 ```
