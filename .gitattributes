@@ -1,0 +1,6 @@
+# Нормализация переводов строк: shell-скрипты должны быть LF.
+*.sh text eol=lf
+
+# Dockerfile и compose — тоже LF.
+Dockerfile text eol=lf
+*.yml text eol=lf

@@ -1,0 +1,80 @@
+name: custom-mdm
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: mdm
+      POSTGRES_USER: mdm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mdm}
+    # Для postgres:18+ монтируем /var/lib/postgresql (данные в подкаталоге).
+    volumes:
+      - pgdata:/var/lib/postgresql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mdm -d mdm"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ../backend
+      args:
+        EXTRAS: ""
+    environment:
+      MDM_ENVIRONMENT: development
+      MDM_DEBUG: "true"
+      MDM_DATABASE_URL: postgresql+asyncpg://mdm:${POSTGRES_PASSWORD:-mdm}@postgres:5432/mdm
+      MDM_REDIS_URL: redis://redis:6379/0
+    volumes:
+      # Dev: отражаем исходники из хоста (uv ставит проект editable) + --reload.
+      - ../backend/src:/app/src
+    # Миграции применяет entrypoint образа (alembic upgrade head); отключение — MDM_RUN_MIGRATIONS=false.
+    command: ["uvicorn", "mdm.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health').status == 200 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ../frontend
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "8080:80"
+
+volumes:
+  pgdata:
+  redisdata:

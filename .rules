@@ -1,0 +1,121 @@
+# Custom MDM — правила проекта
+
+## Суть
+- Кастомная **MDM-система** (Master Data Management) на **Python (FastAPI)**.
+- Назначение: ведение **справочников** на проектах внедрения и модернизации
+  **Oracle Hyperion / Oracle EPM** (HFM, Planning, Essbase).
+- Замещаем и дополняем **Oracle DRM**. Строим **MDM-хаб**:
+  приём НСИ → гармонизация → управление (версии) → распределение/отдача в целевые системы.
+- Вся документация, проектирование, схемы и рабочие задачи — в `./docs`.
+
+## Состояние
+- Этап сбора требований **завершён** (решения D-1…D-21). Проектные вопросы закрыты.
+- Код **начат** (Phase 0, фундамент): `backend/` (FastAPI + health-check),
+  `frontend/` (React + Ant Design), `deploy/` (compose: postgres/redis/backend/frontend).
+- Открыты (не блокируют): **Q-C5** (Essbase — инструмент/формат, после MVP),
+  **Q-C6** (источники входящих НСИ; гипотеза — файлы в первую очередь),
+  **Q-H2…Q-H4** (очередь, схемы БД, агент Oracle — см. `07-modular-architecture.md`).
+
+## Стек (зафиксировано)
+- **Backend**: Python 3.12+, **FastAPI** + Uvicorn, **Pydantic v2**.
+- **Данные**: **PostgreSQL** (**SQLAlchemy 2.0** async + asyncpg), миграции — **Alembic**.
+- **Redis** — кэш/сессии/очередь/pub-sub; фоновые задачи — Celery или ARQ.
+- **Frontend**: **ReactJS (TypeScript)** + Vite (адаптив + PWA).
+- **Развёртывание**: **Docker Compose** (полностью в контейнерах).
+- **Плагины интеграций**: Python extras + entry points (рантайм-выбор).
+- **Архитектура**: **модульный монолит + worker** (модули по bounded contexts); микросервисы — опциональная эволюция; трейсинг — OpenTelemetry.
+- Аутентификация: локальные (JWT/Argon2) в MVP; AD/LDAP/SSO — после MVP.
+- Логи — `structlog`; тесты — `pytest` + `hypothesis`; линт — `ruff`; типы — mypy/pyright.
+
+## Ключевые решения (кратко; полный реестр — `docs/requirements/05-open-questions.md`)
+- **D-1** серверное веб-приложение.
+- **D-2** замещаем Oracle DRM + прямая интеграция on-prem Oracle.
+- **D-3** приоритет №1 — **просмотр/редактирование** справочников.
+- **D-4** приоритет №2 — **поток входящих НСИ** и **отдача** справочников.
+- **D-5** клиент — веб (отзывчивый) + мобильная версия (PWA).
+- **D-6** (+**D-10**) целевые системы могут стоять на Oracle/MSSQL; **наш стор — PostgreSQL**.
+- **D-7** целевые системы — **HFM, Planning, Essbase**.
+- **D-8** интеграция: Planning — `OutlineLoadUtility`; HFM — `jhat.bat` + XML; Essbase — TBD.
+- **D-9** MVP = Phase 1 + Phase 2.
+- **D-10** всё в контейнерах; стор PostgreSQL + Redis; Oracle/MSSQL — внешние цели.
+- **D-11** лёгкие интеграции (файлы/API) — по умолчанию; прямые — после MVP.
+- **D-12** MVP отдаёт справочники **файлами** (без прямой интеграции).
+- **D-13** безопасность и согласование — первоклассные (RBAC + app/attribute, workflow).
+- **D-14** конструктор **двунаправленных шаблонов файлов** (low-code) — в MVP.
+- **D-15** **расчётные атрибуты** — в MVP.
+- **D-16** шаблоны — и импорт, и экспорт; **XML обязателен**.
+- **D-17** язык выражений — **свой, Excel-подобный**; видимость «элемент + родитель»; без внешних lookup.
+- **D-18** атрибуты объявляются в метамодели; **пресеты** под HFM/Planning/Essbase + расширение архитектором/админом.
+- **D-19** стек: **Python (FastAPI) + ReactJS** (замена Rust).
+- **D-20** архитектура: **модульный монолит + worker** (модули по bounded contexts); сервисы — по триггерам.
+- **D-21** кэш/очередь: **Redis 8** (AGPLv3); Valkey отклонён.
+
+## Структура кода (план; см. `docs/architecture/02-workspace.md`)
+- Две директории: **`backend/`** (Python/FastAPI) и **`frontend/`** (ReactJS).
+- `backend/` — **модульный монолит**: `src/mdm/modules/{identity,catalog,masterdata,
+  governance,ingestion,distribution,notification}` + `shared/{contracts,expressions,
+  common}` + `platform/` + `api/` + `workers/` + `main.py`.
+- Внутри модуля — слои: `domain`, `application`, `infrastructure`, `api.py`, `public.py`.
+- `frontend/`: React SPA (TS, Vite). `deploy/` — compose/Dockerfile.
+- Правило зависимостей: `api → application → domain`; порты (Protocol) в
+  `application`, реализации — в `infrastructure`.
+- Интеграции — плагины через **entry points** (extras); ядро работает без них.
+
+## MVP (одной строкой)
+Phase 1 + Phase 2: просмотр/редактирование + доступы (RBAC + application/attribute)
++ аудит + **расчётные атрибуты** + **конструктор двунаправленных шаблонов файлов
+(CSV/Excel/XML/JSON)** + файловый импорт/экспорт + валидация. **Без прямой интеграции.**
+
+## Документация: карта (не читай всё — открой нужный файл)
+Начни с `docs/README.md` и `docs/roadmap.md`.
+
+| Тема | Документ |
+|------|----------|
+| Видение, цели, границы | `docs/requirements/00-vision-and-scope.md` |
+| Термины (глоссарий) | `docs/requirements/01-glossary.md` |
+| Доменная модель | `docs/requirements/02-domain-model.md` |
+| Функциональные требования (FR) | `docs/requirements/03-functional-requirements.md` |
+| Нефункциональные требования (NFR) | `docs/requirements/04-non-functional-requirements.md` |
+| Решения D-* и вопросы Q-* | `docs/requirements/05-open-questions.md` |
+| Архитектура: обзор | `docs/architecture/00-overview.md` |
+| Стек и обоснование | `docs/architecture/01-tech-stack.md` |
+| Структура кода (пакеты) | `docs/architecture/02-workspace.md` |
+| Интеграция HFM/Planning/Essbase | `docs/architecture/03-hyperion-integration.md` |
+| Контейнеры и подключаемые интеграции | `docs/architecture/04-deployment-and-plugins.md` |
+| Безопасность и согласование | `docs/architecture/05-security-and-governance.md` |
+| Шаблоны файлов и расчётные атрибуты | `docs/architecture/06-templates-and-computed.md` |
+| Модульная архитектура и путь к сервисам | `docs/architecture/07-modular-architecture.md` |
+| План и фазы | `docs/roadmap.md` |
+
+## Фазы (см. `docs/roadmap.md`)
+0 Фундамент · 1 Просмотр/редактирование + доступы · 2 Файлы и качество (**MVP**)
+· 3 Diff/маппинг/сверка · 4 Согласование изменений · 5 Прямая интеграция Oracle.
+
+## Соглашения
+- Язык документации — **русский**; код и идентификаторы — английский.
+- ID: `FR-<группа>.<номер>`, `NFR-<группа>.<номер>`, `D-<номер>`, `Q-<раздел><номер>`.
+  Номера не переиспользуются.
+- `[ПРЕДПОЛОЖЕНИЕ]` / `[ОТКРЫТО]` — неподтверждённое; при изменении решения —
+  обновить `05-open-questions.md` и затронутые документы.
+
+## Версии и зависимости (обязательная сверка)
+- **Источник истины по библиотекам** — таблица в `docs/architecture/01-tech-stack.md` (§14).
+- Перед работой, затрагивающей зависимости, агент **обязан сверить** фактическое
+  состояние проекта с таблицей:
+  - backend: `backend/pyproject.toml`, `uv.lock` / `poetry.lock`;
+  - frontend: `frontend/package.json`, `package-lock.json` / `pnpm-lock.yaml`;
+  - инфраструктура: `deploy/docker-compose.yml`.
+- При расхождениях: привести **таблицу** к фактической версии (и лицензии) либо
+  зафиксировать/обновить зависимость; о расхождениях **сообщить** пользователю.
+- Любая **новая** зависимость → сразу строка в таблицу (§14): имя, где, версия, лицензия.
+- Проверять **лицензии** на совместимость; помечать копилефт/ограничения
+  (например, AGPL у Redis 8; MPL-2.0 у hypothesis).
+- Не заявлять «работает», пока зависимости не сходятся с таблицей — сначала сверка.
+
+## Рабочие правила для агента
+- Не коммить и не создавать ветки без явной просьбы.
+- Не переписывать чужие изменения; не «чинить» несвязанные места.
+- Держать requirements / architecture / roadmap в согласованном состоянии.
+- Сверять зависимости с **таблицей версий** (§14) перед работой с ними.
+- Не читать все документы подряд — использовать карту выше.
+- Для кода придерживаться слоистой структуры пакетов и правила зависимостей.
