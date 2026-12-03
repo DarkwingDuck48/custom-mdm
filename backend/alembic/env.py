@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from alembic import context
 from mdm.platform.config import get_settings
 from mdm.platform.db import Base
+from mdm.registry import import_all_models
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -21,6 +22,9 @@ if config.config_file_name is not None:
 # URL БД берём из настроек приложения (MDM_DATABASE_URL / pydantic-settings),
 # чтобы не дублировать креды в alembic.ini и не расходиться с backend.
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
+
+# Регистрируем ORM-модели всех модулей в Base.metadata (для autogenerate).
+import_all_models()
 
 # add your model's MetaData object here
 # for 'autogenerate' support
