@@ -7,10 +7,11 @@
 from sqlalchemy import ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from mdm.platform.audit import AuditMixin
 from mdm.platform.db import Base
 
 
-class MemberAttributesOrm(Base):
+class MemberAttributesOrm(AuditMixin, Base):
     __tablename__ = "memberattributes"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -20,7 +21,7 @@ class MemberAttributesOrm(Base):
     data_type: Mapped[str] = mapped_column(String(80), nullable=False)
 
 
-class MemberAttributesValuesOrm(Base):
+class MemberAttributesValuesOrm(AuditMixin, Base):
     __tablename__ = "memberattributesvalues"
 
     # У одного элемента не может быть больше одного значения на атрибут.

@@ -3,10 +3,11 @@
 from sqlalchemy import Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
+from mdm.platform.audit import AuditMixin
 from mdm.platform.db import Base
 
 
-class MemberOrm(Base):
+class MemberOrm(AuditMixin, Base):
     __tablename__ = "members"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

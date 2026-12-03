@@ -3,13 +3,15 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from mdm.api import build_api_router
 from mdm.platform.config import get_settings
 from mdm.platform.db import dispose_engine
 from mdm.platform.redis import dispose_redis
+from mdm.shared.common.errors import AlreadyExistsError, NotFoundError
 
 
 @asynccontextmanager
@@ -19,6 +21,18 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
     await dispose_engine()
     await dispose_redis()
+
+
+async def _handle_not_found(_request: Request, exc: Exception) -> JSONResponse:
+    """Доменная ошибка «не найдено» → HTTP 404."""
+
+    return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+
+async def _handle_already_exists(_request: Request, exc: Exception) -> JSONResponse:
+    """Доменная ошибка «уже существует» → HTTP 409."""
+
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
 
 
 def create_app() -> FastAPI:
@@ -39,6 +53,9 @@ def create_app() -> FastAPI:
             allow_methods=["*"],
             allow_headers=["*"],
         )
+
+    app.add_exception_handler(NotFoundError, _handle_not_found)
+    app.add_exception_handler(AlreadyExistsError, _handle_already_exists)
 
     app.include_router(build_api_router(settings.api_prefix))
     return app
