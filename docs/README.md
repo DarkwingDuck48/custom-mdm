@@ -21,6 +21,7 @@
 | [architecture/05-security-and-governance.md](architecture/05-security-and-governance.md)         | Безопасность и управление изменениями                 |
 | [architecture/06-templates-and-computed.md](architecture/06-templates-and-computed.md)           | Шаблоны файлов и расчётные атрибуты                   |
 | [architecture/07-modular-architecture.md](architecture/07-modular-architecture.md)               | Модульная архитектура и путь к сервисам               |
+| [architecture/08-members-hierarchy.md](architecture/08-members-hierarchy.md)                     | Модуль members: операции с иерархией (трекер)         |
 | [roadmap.md](roadmap.md)                                                                         | Высокоуровневый план и MVP                            |
 
 ## Статус

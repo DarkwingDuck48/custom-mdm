@@ -18,6 +18,16 @@ class MemberRepository:
         return (await session.execute(stmt)).scalar_one_or_none()
 
     @classmethod
+    async def get_by_ids(
+        cls, session: AsyncSession, member_ids: list[int]
+    ) -> list[MemberOrm]:
+        """Элементы по списку id (порядок не гарантируется)."""
+        if not member_ids:
+            return []
+        stmt = select(MemberOrm).where(MemberOrm.id.in_(member_ids))
+        return list((await session.execute(stmt)).scalars().all())
+
+    @classmethod
     async def get_all(
         cls, session: AsyncSession, *, limit: int = 100, offset: int = 0
     ) -> list[MemberOrm]:

@@ -31,3 +31,22 @@ class GetHierarchyDetailed(BaseModel):
     parent: GetMember
     app_id: int
     is_primary: bool
+
+
+class GetMemberDepth(GetMember):
+    """Элемент с глубиной обхода: 1 — прямой сосед (ребёнок/родитель)."""
+
+    depth: int
+
+
+class GetDescendant(GetMemberDepth):
+    """Потомок: элемент + глубина + признак primary-ребра (под родителем)."""
+
+    is_primary: bool
+
+
+class GetChild(GetMember):
+    """Элемент-потомок с атрибутами связи (вес агрегации, признак primary)."""
+
+    agg_weight: float
+    is_primary: bool

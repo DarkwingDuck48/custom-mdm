@@ -1,6 +1,11 @@
-"""Репозиторий Hierarchy: доступ к строкам иерархии (SQLAlchemy здесь и только здесь)."""
+"""Репозиторий Hierarchy: доступ к строкам иерархии (SQLAlchemy здесь и только здесь).
 
-from sqlalchemy import select
+Один репозиторий — **одна модель** (``HierarchyOrm``). Рекурсивные обходы
+(``WITH RECURSIVE``) строятся здесь, но возвращают только «сырые» id и глубины;
+объединение с данными других моделей (``Member``) — задача слоя логики.
+"""
+
+from sqlalchemy import CTE, Integer, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -31,3 +36,240 @@ class HierarchyRepository:
             .where(HierarchyOrm.id == hierarchy_id)
         )
         return (await session.execute(stmt)).scalar_one_or_none()
+
+    @classmethod
+    async def get_children(
+        cls, session: AsyncSession, parent_id: int, app_id: int
+    ) -> list[HierarchyOrm]:
+        """Прямые дети узла `parent_id` — строки рёбер (parent→child) в приложении.
+
+        Итоговый порядок (по ``code``) задаёт слой логики; здесь ``element_id`` —
+        лишь для воспроизводимости «сырого» списка.
+        """
+        stmt = (
+            select(HierarchyOrm)
+            .where(HierarchyOrm.parent_id == parent_id, HierarchyOrm.app_id == app_id)
+            .order_by(HierarchyOrm.element_id)
+        )
+        return list((await session.execute(stmt)).scalars().all())
+
+    @classmethod
+    async def get_children_bulk(
+        cls, session: AsyncSession, parent_ids: list[int], app_id: int
+    ) -> list[HierarchyOrm]:
+        """Дети для пачки родителей (анти-N+1): рёбра с ``parent_id`` из списка."""
+        if not parent_ids:
+            return []
+        stmt = (
+            select(HierarchyOrm)
+            .where(
+                HierarchyOrm.parent_id.in_(parent_ids),
+                HierarchyOrm.app_id == app_id,
+            )
+            .order_by(HierarchyOrm.parent_id, HierarchyOrm.element_id)
+        )
+        return list((await session.execute(stmt)).scalars().all())
+
+    @classmethod
+    def _descendants_cte(
+        cls,
+        parent_id: int,
+        app_id: int,
+        *,
+        max_depth: int | None = None,
+        primary_only: bool = False,
+    ) -> CTE:
+        """Рекурсивный CTE «все потомки узла» (обход вниз по ``parent_id``).
+
+        Колонки: ``member_id`` (потомок) и ``depth`` (1 — прямые дети).
+
+        ``max_depth`` ограничивает глубину спуска; ``primary_only`` учитывает
+        только рёбра ``is_primary`` (даёт древовидный обход без дублей, когда
+        у элемента несколько родителей — «shared»).
+        """
+        # Якорь — прямые дети искомого узла.
+        anchor = select(
+            HierarchyOrm.element_id.label("member_id"),
+            literal(1, Integer).label("depth"),
+            HierarchyOrm.is_primary.label("is_primary"),
+        ).where(HierarchyOrm.parent_id == parent_id, HierarchyOrm.app_id == app_id)
+        if primary_only:
+            anchor = anchor.where(HierarchyOrm.is_primary.is_(True))
+
+        cte = anchor.cte("descendants", recursive=True)
+
+        # Рекурсивный шаг — дети уже найденных узлов.
+        step = select(
+            HierarchyOrm.element_id,
+            (cte.c.depth + 1).label("depth"),
+            HierarchyOrm.is_primary.label("is_primary"),
+        ).where(
+            HierarchyOrm.parent_id == cte.c.member_id, HierarchyOrm.app_id == app_id
+        )
+        if primary_only:
+            step = step.where(HierarchyOrm.is_primary.is_(True))
+        if max_depth is not None:
+            step = step.where(cte.c.depth < max_depth)
+
+        return cte.union_all(step)
+
+    @classmethod
+    async def get_descendants(
+        cls,
+        session: AsyncSession,
+        parent_id: int,
+        app_id: int,
+        *,
+        max_depth: int | None = None,
+        primary_only: bool = False,
+    ) -> list[tuple[int, int, bool]]:
+        """Потомки узла `parent_id`: ``[(member_id, depth, is_primary), ...]``.
+
+        Спуск по ``parent_id`` (ребро parent → element). Глубина 1 — прямые дети;
+        ``is_primary`` — признак primary-ребра, которым узел привязан к родителю.
+        """
+        cte = cls._descendants_cte(
+            parent_id, app_id, max_depth=max_depth, primary_only=primary_only
+        )
+        stmt = select(cte.c.member_id, cte.c.depth, cte.c.is_primary).order_by(
+            cte.c.depth, cte.c.member_id
+        )
+        rows = (await session.execute(stmt)).all()
+        return [(member_id, depth, is_primary) for member_id, depth, is_primary in rows]
+
+    @classmethod
+    def _ancestors_cte(
+        cls,
+        member_id: int,
+        app_id: int,
+        *,
+        max_depth: int | None = None,
+        primary_only: bool = False,
+    ) -> CTE:
+        """Рекурсивный CTE «все предки узла» (обход вверх по ``element_id``).
+
+        Колонки: ``member_id`` (предок) и ``depth`` (1 — непосредственный родитель).
+
+        ``primary_only`` поднимается только по primary-рёбрам — даёт единственный
+        «канонический» путь к корню при shared-элементах.
+        """
+        # Якорь — непосредственный родитель (родитель строки-ребра).
+        anchor = select(
+            HierarchyOrm.parent_id.label("member_id"),
+            literal(1, Integer).label("depth"),
+        ).where(HierarchyOrm.element_id == member_id, HierarchyOrm.app_id == app_id)
+        if primary_only:
+            anchor = anchor.where(HierarchyOrm.is_primary.is_(True))
+
+        cte = anchor.cte("ancestors", recursive=True)
+
+        # Рекурсивный шаг — родитель уже найденного предка.
+        step = select(
+            HierarchyOrm.parent_id,
+            (cte.c.depth + 1).label("depth"),
+        ).where(
+            HierarchyOrm.element_id == cte.c.member_id, HierarchyOrm.app_id == app_id
+        )
+        if primary_only:
+            step = step.where(HierarchyOrm.is_primary.is_(True))
+        if max_depth is not None:
+            step = step.where(cte.c.depth < max_depth)
+
+        return cte.union_all(step)
+
+    @classmethod
+    async def get_ancestors(
+        cls,
+        session: AsyncSession,
+        member_id: int,
+        app_id: int,
+        *,
+        max_depth: int | None = None,
+        primary_only: bool = False,
+    ) -> list[tuple[int, int]]:
+        """Предки узла `member_id` в приложении: ``[(member_id, depth), ...]``.
+
+        Идём вверх по ``element_id`` до корня. Глубина 1 — непосредственный родитель.
+        ``primary_only`` — только primary-рёбра (канонический путь к корню).
+        """
+        cte = cls._ancestors_cte(
+            member_id, app_id, max_depth=max_depth, primary_only=primary_only
+        )
+        stmt = select(cte.c.member_id, cte.c.depth).order_by(
+            cte.c.depth, cte.c.member_id
+        )
+        rows = (await session.execute(stmt)).all()
+        return [(member_id, depth) for member_id, depth in rows]
+
+    @classmethod
+    async def get_base_elements(
+        cls,
+        session: AsyncSession,
+        parent_id: int,
+        app_id: int,
+        *,
+        primary_only: bool = False,
+    ) -> list[int]:
+        """id базовых элементов (листьев) в поддереве `parent_id`.
+
+        Лист — потомок `parent_id`, у которого нет детей в приложении
+        (ни разу не встречается как ``parent_id``). Возвращаются только id;
+        элементы подгружает слой логики.
+        """
+        cte = cls._descendants_cte(parent_id, app_id, primary_only=primary_only)
+        parents = select(HierarchyOrm.parent_id).where(HierarchyOrm.app_id == app_id)
+        stmt = select(cte.c.member_id).where(cte.c.member_id.not_in(parents)).distinct()
+        return list((await session.execute(stmt)).scalars().all())
+
+    @classmethod
+    async def get_roots(cls, session: AsyncSession, app_id: int) -> list[int]:
+        """id корней (элементов, у которых нет родителей, но есть дочерние).
+        Возвращаем только id таких элементов, информацию по элементу подгружает слой логики"""
+        children = select(HierarchyOrm.element_id).where(HierarchyOrm.app_id == app_id)
+        stmt = (
+            select(HierarchyOrm.parent_id)
+            .where(
+                HierarchyOrm.app_id == app_id, HierarchyOrm.parent_id.not_in(children)
+            )
+            .distinct()
+            .order_by(HierarchyOrm.parent_id)
+        )
+
+        return list((await session.execute(stmt)).scalars().all())
+
+    @classmethod
+    async def get_siblings(
+        cls, session: AsyncSession, element_id: int, parent_id: int, app_id: int
+    ) -> list[HierarchyOrm]:
+        """Рёбра братьев — других детей узла `parent_id` в приложении.
+
+        Сам ``element_id`` исключается; ``app_id`` обязателен, т.к. shared-элемент
+        может быть родителем в нескольких приложениях. Итоговый порядок (по
+        ``code``) задаёт слой логики.
+        """
+        stmt = (
+            select(HierarchyOrm)
+            .where(
+                HierarchyOrm.parent_id == parent_id,
+                HierarchyOrm.app_id == app_id,
+                HierarchyOrm.element_id != element_id,
+            )
+            .order_by(HierarchyOrm.element_id)
+        )
+        return list((await session.execute(stmt)).scalars().all())
+
+    @classmethod
+    async def has_children(
+        cls, session: AsyncSession, element_id: int, app_id: int
+    ) -> bool:
+        """Есть ли у узла `element_id` хотя бы один ребёнок в приложении.
+
+        Проверка существования через ``LIMIT 1`` (не ``one_or_none`` — у узла
+        может быть много детей, а нужен лишь факт наличия).
+        """
+        stmt = (
+            select(HierarchyOrm.id)
+            .where(HierarchyOrm.parent_id == element_id, HierarchyOrm.app_id == app_id)
+            .limit(1)
+        )
+        return (await session.execute(stmt)).first() is not None

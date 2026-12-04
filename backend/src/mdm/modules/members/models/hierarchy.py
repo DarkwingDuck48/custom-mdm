@@ -2,6 +2,7 @@
 
 from sqlalchemy import (
     Boolean,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -30,6 +31,8 @@ class HierarchyOrm(AuditMixin, Base):
             unique=True,
             postgresql_where=text("is_primary"),
         ),
+        # Спуск по дереву в рамках приложения: фильтр (app_id, parent_id).
+        Index("ix_hierarchy_app_parent", "app_id", "parent_id"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -40,6 +43,9 @@ class HierarchyOrm(AuditMixin, Base):
         ForeignKey("members.id"), index=True, nullable=False
     )
     app_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    agg_weight: Mapped[float] = mapped_column(
+        Float, default=1.0, server_default=text("1.0")
+    )
     is_primary: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
