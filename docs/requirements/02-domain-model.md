@@ -24,7 +24,6 @@
 | `Application`         | Приложение Hyperion/EPM внутри проекта (свой набор измерений)                              |
 | `DimensionDefinition` | Определение измерения: тип (Account/Entity/…/Custom), набор свойств                        |
 | `PropertyDefinition`  | Определение свойства элемента: имя, тип, обязательность, домен значений, правило валидации |
-| `HierarchyDefinition` | Определение именованной иерархии внутри измерения                                          |
 
 ### 2.2. Слой данных
 
@@ -121,7 +120,6 @@ erDiagram
     Project ||--o{ Application : contains
     Application ||--o{ DimensionDefinition : defines
     DimensionDefinition ||--o{ PropertyDefinition : has
-    DimensionDefinition ||--o{ HierarchyDefinition : has
     PropertyDefinition ||--o| Expression : "computed as"
     DimensionDefinition ||--o{ FileTemplate : "templates for"
     FileTemplate ||--o{ TemplateField : has
@@ -132,7 +130,6 @@ erDiagram
     Member ||--o{ Uda : has
     Version ||--o{ Relationship : "hierarchy edges"
     Member ||--o{ Relationship : "parent of"
-    HierarchyDefinition ||--o{ Relationship : "scopes"
     Version ||--o{ MappingSet : contains
     MappingSet ||--o{ Mapping : contains
     ChangeRequest ||--o{ ChangeSet : bundles
@@ -174,7 +171,7 @@ erDiagram
 
 `[ПРЕДПОЛОЖЕНИЕ]` Внутренний **surrogate-id** не зависит от кода элемента,
 что позволяет переименовывать код без разрыва истории и связей.
-Уникальность кода проверяется в рамках измерения/иерархии.
+Уникальность кода проверяется в рамках измерения.
 
 ### 4.3. Свойства (метамодель)
 

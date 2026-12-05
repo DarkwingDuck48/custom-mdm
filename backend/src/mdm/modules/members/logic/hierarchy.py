@@ -75,12 +75,15 @@ class HierarchyService:
         member_id: int,
         app_id: int,
         *,
+        parent_id: int | None = None,
         max_depth: int | None = None,
-        primary_only: bool = False,
     ) -> list[GetMemberDepth]:
-        """Предки узла `member_id` в приложении, с глубиной."""
+        """Предки узла ``(member_id, parent_id)``, с глубиной.
+
+        ``parent_id`` — конкретное вхождение (узел); без него — primary-путь.
+        """
         pairs = await HierarchyRepository.get_ancestors(
-            session, member_id, app_id, max_depth=max_depth, primary_only=primary_only
+            session, member_id, app_id, parent_id=parent_id, max_depth=max_depth
         )
         return await cls._with_depth(session, pairs)
 

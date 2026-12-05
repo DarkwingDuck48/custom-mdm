@@ -176,35 +176,40 @@ class HierarchyRepository:
         member_id: int,
         app_id: int,
         *,
+        parent_id: int | None = None,
         max_depth: int | None = None,
-        primary_only: bool = False,
     ) -> CTE:
-        """Рекурсивный CTE «все предки узла» (обход вверх по ``element_id``).
+        """Рекурсивный CTE «путь вверх от узла» (обход по ``element_id``).
 
         Колонки: ``member_id`` (предок) и ``depth`` (1 — непосредственный родитель).
 
-        ``primary_only`` поднимается только по primary-рёбрам — даёт единственный
-        «канонический» путь к корню при shared-элементах.
+        Узел — вхождение ``(member_id, parent_id)``. Если ``parent_id`` задан,
+        якорь берётся строго от этого ребра (разрешает shared-элемент); иначе — от
+        **primary**-ребра («домашний» путь). Выше якоря поднимаемся по primary-
+        рёбрам: инвариант «shared без детей» гарантирует, что у предка-родителя
+        ровно один primary-родитель.
         """
-        # Якорь — непосредственный родитель (родитель строки-ребра).
+        # Якорь — родитель узла.
         anchor = select(
             HierarchyOrm.parent_id.label("member_id"),
             literal(1, Integer).label("depth"),
         ).where(HierarchyOrm.element_id == member_id, HierarchyOrm.app_id == app_id)
-        if primary_only:
+        if parent_id is not None:
+            anchor = anchor.where(HierarchyOrm.parent_id == parent_id)
+        else:
             anchor = anchor.where(HierarchyOrm.is_primary.is_(True))
 
         cte = anchor.cte("ancestors", recursive=True)
 
-        # Рекурсивный шаг — родитель уже найденного предка.
+        # Рекурсивный шаг — primary-родитель уже найденного предка.
         step = select(
             HierarchyOrm.parent_id,
             (cte.c.depth + 1).label("depth"),
         ).where(
-            HierarchyOrm.element_id == cte.c.member_id, HierarchyOrm.app_id == app_id
+            HierarchyOrm.element_id == cte.c.member_id,
+            HierarchyOrm.app_id == app_id,
+            HierarchyOrm.is_primary.is_(True),
         )
-        if primary_only:
-            step = step.where(HierarchyOrm.is_primary.is_(True))
         if max_depth is not None:
             step = step.where(cte.c.depth < max_depth)
 
@@ -217,16 +222,16 @@ class HierarchyRepository:
         member_id: int,
         app_id: int,
         *,
+        parent_id: int | None = None,
         max_depth: int | None = None,
-        primary_only: bool = False,
     ) -> list[tuple[int, int]]:
-        """Предки узла `member_id` в приложении: ``[(member_id, depth), ...]``.
+        """Предки узла ``(member_id, parent_id)``: ``[(member_id, depth), ...]``.
 
-        Идём вверх по ``element_id`` до корня. Глубина 1 — непосредственный родитель.
-        ``primary_only`` — только primary-рёбра (канонический путь к корню).
+        Глубина 1 — непосредственный родитель. ``parent_id`` задаёт конкретное
+        вхождение (узел) и разрешает shared-элемент; без него берётся primary-путь.
         """
         cte = cls._ancestors_cte(
-            member_id, app_id, max_depth=max_depth, primary_only=primary_only
+            member_id, app_id, parent_id=parent_id, max_depth=max_depth
         )
         stmt = select(cte.c.member_id, cte.c.depth).order_by(
             cte.c.depth, cte.c.member_id
@@ -242,7 +247,7 @@ class HierarchyRepository:
         primary-рёбрам, поэтому путь к корню единственный. Элемент без primary-
         родителя (только shared-родители) получает поколение 1.
         """
-        cte = cls._ancestors_cte(member_id, app_id, primary_only=True)
+        cte = cls._ancestors_cte(member_id, app_id)
         stmt = select(func.max(cte.c.depth))
         max_depth = (await session.execute(stmt)).scalar()
         return int(max_depth or 0) + 1
