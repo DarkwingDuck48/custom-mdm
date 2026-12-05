@@ -50,3 +50,16 @@ class GetChild(GetMember):
 
     agg_weight: float
     is_primary: bool
+
+
+class GetParent(GetMember):
+    """Элемент-родитель в where-used (``get_parents``).
+
+    ``is_primary`` описывает вхождение **дочернего элемента** (того, по которому
+    строится запрос) под этим родителем: ``True`` — родитель primary;
+    ``False`` — shared-вхождение (у элемента есть более одного родителя).
+    ``agg_weight`` — вес агрегации этого дочернего элемента под родителем.
+    """
+
+    agg_weight: float
+    is_primary: bool

@@ -14,6 +14,7 @@ from mdm.modules.members.schemas.hierarchy import (
     GetChild,
     GetDescendant,
     GetMemberDepth,
+    GetParent,
 )
 from mdm.modules.members.schemas.member import GetMember
 
@@ -150,6 +151,28 @@ class HierarchyService:
         )
 
     @classmethod
+    async def get_parents(
+        cls, session: AsyncSession, element_id: int, app_id: int
+    ) -> list[GetParent]:
+        """Родители `element_id` (where-used, порядок — по `code`).
+
+        Для каждого родителя ``is_primary`` показывает, привязан ли запрашиваемый
+        элемент к нему как primary -- или это shared-вхождение.
+        """
+        edges = await HierarchyRepository.get_parents(session, element_id, app_id)
+        members = await MemberRepository.get_by_ids(
+            session, [edge.parent_id for edge in edges]
+        )
+        by_id = {member.id: member for member in members}
+        parents = [
+            cls._build_parent(edge, by_id[edge.parent_id])
+            for edge in edges
+            if edge.parent_id in by_id
+        ]
+        parents.sort(key=lambda parent: parent.code)
+        return parents
+
+    @classmethod
     async def get_children(
         cls, session: AsyncSession, parent_id: int, app_id: int
     ) -> list[GetChild]:
@@ -191,6 +214,15 @@ class HierarchyService:
     def _build_child(edge, member) -> GetChild:
         """Собрать DTO ребёнка из строки связи и элемента (объединение моделей)."""
         return GetChild(
+            agg_weight=edge.agg_weight,
+            is_primary=edge.is_primary,
+            **GetMember.model_validate(member).model_dump(),
+        )
+
+    @staticmethod
+    def _build_parent(edge, member) -> GetParent:
+        """Собрать DTO родителя из строки связи и элемента (объединение моделей)."""
+        return GetParent(
             agg_weight=edge.agg_weight,
             is_primary=edge.is_primary,
             **GetMember.model_validate(member).model_dump(),

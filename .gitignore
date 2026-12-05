@@ -25,3 +25,7 @@ coverage/
 # --- OS / editors ---
 .DS_Store
 Thumbs.db
+.zed
+.playwright-mcp
+.rules
+.import_linter_cache

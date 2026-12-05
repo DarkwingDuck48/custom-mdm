@@ -40,7 +40,7 @@
 | `get_children`                     | прямые дети (с `weight`, порядок по `code`)  | repo + logic | FR-10.2 [M]        | ✅     |
 | `get_children_bulk`                | дети для пачки родителей (анти-N+1)          | repo + logic | FR-10.2 [M]        | ✅     |
 | `get_siblings`                     | братья (для порядка в UI)                    | repo + logic | FR-2.3 [M]         | ✅     |
-| `get_parents` (where-used)         | где ещё встроен элемент (shared)             | repo + logic | FR-10.3 [S]        | ⬜     |
+| `get_parents` (where-used)         | где ещё встроен элемент (primary/shared)     | repo + logic | FR-10.3 [S]        | ✅     |
 | `get_depth` / `get_level`          | уровень/поколение (Essbase generation/level) | repo + logic | FR-2.3 [S]         | ⬜     |
 | `get_path`                         | хлебные крошки (путь к корню + self)         | repo + logic | FR-10.2 [S]        | ⬜     |
 | `has_children`                     | индикатор «▸» (есть ли дети)                 | repo + logic | FR-10.2 [S]        | ✅     |
@@ -98,9 +98,12 @@
 - **Правило слоёв.** Репозиторий возвращает только «сырые» id/глубины (одна
   модель); объединение с `Member` и правила — в `HierarchyService`
   (см. [07-modular-architecture.md](07-modular-architecture.md), §3).
-- **Признак `is_primary`.** Входит в DTO элементов, возвращаемых как **ребёнок**
-  (`GetChild`, `GetDescendant`) — чтобы UI сразу показывал тип вхождения. У
-  корней, предков и плоских листьев без однозначного ребра не применяется.
+- **Признак `is_primary`.** В DTO, где элемент возвращается как **ребёнок**
+  (`GetChild`, `GetDescendant`), флаг описывает его вхождение под родителем.
+  В `get_parents` результат — `GetParent`: здесь `is_primary` описывает вхождение
+  **запрашиваемого (дочернего) элемента** под каждым родителем (primary/shared),
+  а `agg_weight` — его вес агрегации под этим родителем.
+  У корней и плоских листьев без однозначного ребра флаг не применяется.
 - **Обходы** строятся рекурсивным CTE (`WITH RECURSIVE`) с явным `app_id`;
   подробности и семантика `primary_only` — в коде `HierarchyRepository`.
 - **Корни/листья** выражаются разностью множеств в рамках `app_id`:

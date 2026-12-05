@@ -71,6 +71,18 @@ class HierarchyRepository:
         return list((await session.execute(stmt)).scalars().all())
 
     @classmethod
+    async def get_parents(
+        cls, session: AsyncSession, element_id: int, app_id: int
+    ) -> list[HierarchyOrm]:
+        """Родители для элемента в приложении"""
+        stmt = (
+            select(HierarchyOrm)
+            .where(HierarchyOrm.element_id == element_id, HierarchyOrm.app_id == app_id)
+            .order_by(HierarchyOrm.parent_id)
+        )
+        return list((await session.execute(stmt)).scalars().all())
+
+    @classmethod
     def _descendants_cte(
         cls,
         parent_id: int,
