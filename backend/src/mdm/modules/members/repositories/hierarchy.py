@@ -5,7 +5,7 @@
 объединение с данными других моделей (``Member``) — задача слоя логики.
 """
 
-from sqlalchemy import CTE, Integer, literal, select
+from sqlalchemy import CTE, Integer, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -150,6 +150,27 @@ class HierarchyRepository:
         return [(member_id, depth, is_primary) for member_id, depth, is_primary in rows]
 
     @classmethod
+    async def get_level(
+        cls,
+        session: AsyncSession,
+        member_id: int,
+        app_id: int,
+        *,
+        primary_only: bool = True,
+    ) -> int:
+        """Essbase-уровень элемента (Level): 0 — лист, +1 на каждый уровень вниз.
+
+        Уровень = глубина спуска от элемента до самого глубокого листа его
+        поддерева (число рёбер): лист → 0, родитель листьев → 1.
+
+        Считается по primary-пути (``primary_only=True``).
+        """
+        cte = cls._descendants_cte(member_id, app_id, primary_only=primary_only)
+        stmt = select(func.max(cte.c.depth))
+        max_depth = (await session.execute(stmt)).scalar()
+        return int(max_depth or 0)
+
+    @classmethod
     def _ancestors_cte(
         cls,
         member_id: int,
@@ -212,6 +233,19 @@ class HierarchyRepository:
         )
         rows = (await session.execute(stmt)).all()
         return [(member_id, depth) for member_id, depth in rows]
+
+    @classmethod
+    async def get_depth(cls, session: AsyncSession, member_id: int, app_id: int) -> int:
+        """Essbase-поколение (Generation) элемента по **primary-пути**: корень → 1.
+
+        Поколение = число рёбер вверх до корня + 1. Поднимаемся только по
+        primary-рёбрам, поэтому путь к корню единственный. Элемент без primary-
+        родителя (только shared-родители) получает поколение 1.
+        """
+        cte = cls._ancestors_cte(member_id, app_id, primary_only=True)
+        stmt = select(func.max(cte.c.depth))
+        max_depth = (await session.execute(stmt)).scalar()
+        return int(max_depth or 0) + 1
 
     @classmethod
     async def get_base_elements(

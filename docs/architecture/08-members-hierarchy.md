@@ -30,22 +30,22 @@
 
 ## 1. Чтение и навигация
 
-| Операция                           | Назначение                                   | Слой         | FR                 | Статус |
-| ---------------------------------- | -------------------------------------------- | ------------ | ------------------ | ------ |
-| `get_by_id` / `get_by_id_detailed` | строка связи по id (в т.ч. с элементами)     | repo         | FR-2 [M]           | ✅     |
-| `get_descendants`                  | поддерево вниз (member_id + depth)           | repo + logic | FR-10.2 [M]        | ✅     |
-| `get_ancestors`                    | путь вверх (member_id + depth)               | repo + logic | FR-10.2 [M]        | ✅     |
-| `get_base_elements`                | листья поддерева `parent_id`                 | repo + logic | FR-10.2 [M]        | ✅     |
-| `get_roots`                        | корни приложения                             | repo + logic | FR-10.2 [M]        | ✅     |
-| `get_children`                     | прямые дети (с `weight`, порядок по `code`)  | repo + logic | FR-10.2 [M]        | ✅     |
-| `get_children_bulk`                | дети для пачки родителей (анти-N+1)          | repo + logic | FR-10.2 [M]        | ✅     |
-| `get_siblings`                     | братья (для порядка в UI)                    | repo + logic | FR-2.3 [M]         | ✅     |
-| `get_parents` (where-used)         | где ещё встроен элемент (primary/shared)     | repo + logic | FR-10.3 [S]        | ✅     |
-| `get_depth` / `get_level`          | уровень/поколение (Essbase generation/level) | repo + logic | FR-2.3 [S]         | ⬜     |
-| `get_path`                         | хлебные крошки (путь к корню + self)         | repo + logic | FR-10.2 [S]        | ⬜     |
-| `has_children`                     | индикатор «▸» (есть ли дети)                 | repo + logic | FR-10.2 [S]        | ✅     |
-| `count_descendants`                | размер поддерева                             | repo + logic | FR-10.2 [S]        | ⬜     |
-| `get_subtree`                      | дерево целиком (nested) под экспорт/снапшот  | repo + logic | FR-5 [S] / FR-10.2 | ⬜     |
+| Операция                           | Назначение                                   | Слой         | FR                 | Статус                 |
+| ---------------------------------- | -------------------------------------------- | ------------ | ------------------ | ---------------------- |
+| `get_by_id` / `get_by_id_detailed` | строка связи по id (в т.ч. с элементами)     | repo         | FR-2 [M]           | ✅                     |
+| `get_descendants`                  | поддерево вниз (member_id + depth)           | repo + logic | FR-10.2 [M]        | ✅                     |
+| `get_ancestors`                    | путь вверх (member_id + depth)               | repo + logic | FR-10.2 [M]        | ✅                     |
+| `get_base_elements`                | листья поддерева `parent_id`                 | repo + logic | FR-10.2 [M]        | ✅                     |
+| `get_roots`                        | корни приложения                             | repo + logic | FR-10.2 [M]        | ✅                     |
+| `get_children`                     | прямые дети (с `weight`, порядок по `code`)  | repo + logic | FR-10.2 [M]        | ✅                     |
+| `get_children_bulk`                | дети для пачки родителей (анти-N+1)          | repo + logic | FR-10.2 [M]        | ✅                     |
+| `get_siblings`                     | братья (для порядка в UI)                    | repo + logic | FR-2.3 [M]         | ✅                     |
+| `get_parents` (where-used)         | где ещё встроен элемент (primary/shared)     | repo + logic | FR-10.3 [S]        | ✅                     |
+| `get_depth` / `get_level`          | уровень/поколение (Essbase generation/level) | repo + logic | FR-2.3 [S]         | ✅ (open Q — issue #1) |
+| `get_path`                         | хлебные крошки (путь к корню + self)         | repo + logic | FR-10.2 [S]        | ⬜                     |
+| `has_children`                     | индикатор «▸» (есть ли дети)                 | repo + logic | FR-10.2 [S]        | ✅                     |
+| `count_descendants`                | размер поддерева                             | repo + logic | FR-10.2 [S]        | ⬜                     |
+| `get_subtree`                      | дерево целиком (nested) под экспорт/снапшот  | repo + logic | FR-5 [S] / FR-10.2 | ⬜                     |
 
 ## 2. Целостность и валидация
 
@@ -104,6 +104,9 @@
   **запрашиваемого (дочернего) элемента** под каждым родителем (primary/shared),
   а `agg_weight` — его вес агрегации под этим родителем.
   У корней и плоских листьев без однозначного ребра флаг не применяется.
+- **Уровень/поколение (Level/Generation).** `get_level` — Essbase-уровень (0 —
+  лист, +1 на уровень вниз до самого глубокого листа); `get_depth` — поколение
+  (корень → 1, вверх). Оба — рекурсивным CTE по primary-пути.
 - **Обходы** строятся рекурсивным CTE (`WITH RECURSIVE`) с явным `app_id`;
   подробности и семантика `primary_only` — в коде `HierarchyRepository`.
 - **Корни/листья** выражаются разностью множеств в рамках `app_id`:

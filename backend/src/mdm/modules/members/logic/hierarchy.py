@@ -127,6 +127,25 @@ class HierarchyService:
         return await HierarchyRepository.has_children(session, element_id, app_id)
 
     @classmethod
+    async def get_level(
+        cls,
+        session: AsyncSession,
+        member_id: int,
+        app_id: int,
+        *,
+        primary_only: bool = True,
+    ) -> int:
+        """Essbase-уровень элемента: 0 — лист (по primary-пути; см. репозиторий)."""
+        return await HierarchyRepository.get_level(
+            session, member_id, app_id, primary_only=primary_only
+        )
+
+    @classmethod
+    async def get_depth(cls, session: AsyncSession, member_id: int, app_id: int) -> int:
+        """Essbase-поколение элемента: корень → 1 (по primary-пути; см. репозиторий)."""
+        return await HierarchyRepository.get_depth(session, member_id, app_id)
+
+    @classmethod
     async def get_base_elements(
         cls,
         session: AsyncSession,
