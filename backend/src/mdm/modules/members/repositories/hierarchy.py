@@ -5,7 +5,7 @@
 объединение с данными других моделей (``Member``) — задача слоя логики.
 """
 
-from sqlalchemy import CTE, Integer, func, literal, select
+from sqlalchemy import CTE, Integer, distinct, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -117,6 +117,51 @@ class HierarchyRepository:
             HierarchyOrm.is_primary.label("is_primary"),
         ).where(
             HierarchyOrm.parent_id == cte.c.member_id, HierarchyOrm.app_id == app_id
+        )
+        if primary_only:
+            step = step.where(HierarchyOrm.is_primary.is_(True))
+        if max_depth is not None:
+            step = step.where(cte.c.depth < max_depth)
+
+        return cte.union_all(step)
+
+    @classmethod
+    def _subtree_edges_cte(
+        cls,
+        parent_id: int,
+        app_id: int,
+        *,
+        max_depth: int | None = None,
+        primary_only: bool = False,
+    ) -> CTE:
+        """Рекурсивный CTE «рёбра поддерева» (обход вниз по ``parent_id``).
+
+        Колонки: ``parent_id`` и ``element_id`` (само ребро) и ``depth`` (1 — рёбра
+        от искомого узла к его прямым детям). Возвращает **все рёбра** внутри
+        поддерева — то, чего не даёт ``_descendants_cte`` (там нет связи с
+        родителем), и из чего слой логики собирает вложенное дерево.
+
+        ``max_depth`` ограничивает глубину спуска; ``primary_only`` учитывает
+        только рёбра ``is_primary``.
+        """
+        # Якорь — рёбра от искомого узла к его прямым детям.
+        anchor = select(
+            HierarchyOrm.parent_id.label("parent_id"),
+            HierarchyOrm.element_id.label("element_id"),
+            literal(1, Integer).label("depth"),
+        ).where(HierarchyOrm.parent_id == parent_id, HierarchyOrm.app_id == app_id)
+        if primary_only:
+            anchor = anchor.where(HierarchyOrm.is_primary.is_(True))
+
+        cte = anchor.cte("subtree_edges", recursive=True)
+
+        # Рекурсивный шаг — рёбра от уже найденных детей к их детям.
+        step = select(
+            HierarchyOrm.parent_id,
+            HierarchyOrm.element_id,
+            (cte.c.depth + 1).label("depth"),
+        ).where(
+            HierarchyOrm.parent_id == cte.c.element_id, HierarchyOrm.app_id == app_id
         )
         if primary_only:
             step = step.where(HierarchyOrm.is_primary.is_(True))
@@ -324,3 +369,53 @@ class HierarchyRepository:
             .limit(1)
         )
         return (await session.execute(stmt)).first() is not None
+
+    @classmethod
+    async def count_descendants(
+        cls,
+        session: AsyncSession,
+        parent_id: int,
+        app_id: int,
+        *,
+        max_depth: int | None = None,
+        primary_only: bool = False,
+    ) -> int:
+        """Размер поддерева `parent_id` — число **уникальных** потомков.
+
+        Считается одним агрегатным запросом поверх ``_descendants_cte`` (строки
+        не загружаются). ``DISTINCT member_id`` — как в ``get_base_elements``:
+        shared-элемент, достижимый по нескольким рёбрам внутри поддерева,
+        учитывается один раз (``get_descendants`` вернул бы его на каждое ребро).
+        Сам `parent_id` в счёт не входит; ``max_depth``/``primary_only``
+        ограничивают обход так же, как в ``get_descendants``.
+        """
+        cte = cls._descendants_cte(
+            parent_id, app_id, max_depth=max_depth, primary_only=primary_only
+        )
+        stmt = select(func.count(distinct(cte.c.member_id))).select_from(cte)
+        return int((await session.execute(stmt)).scalar() or 0)
+
+    @classmethod
+    async def get_subtree(
+        cls,
+        session: AsyncSession,
+        parent_id: int,
+        app_id: int,
+        *,
+        max_depth: int | None = None,
+        primary_only: bool = False,
+    ) -> list[tuple[int, int]]:
+        """Рёбра поддерева `parent_id`: ``[(parent_id, element_id), ...]``.
+
+        Возвращает **все рёбра** (parent → child) внутри поддерева, включая рёбра
+        от самого `parent_id` к его детям; сам `parent_id` как потомок в результат
+        не входит. Это «структурная» выборка: ``_descendants_cte`` вернула бы лишь
+        плоский набор ``member_id`` без связи с родителем, по которому вложенное
+        дерево не собрать. Обход ограничивают ``max_depth``/``primary_only``.
+        """
+        cte = cls._subtree_edges_cte(
+            parent_id, app_id, max_depth=max_depth, primary_only=primary_only
+        )
+        stmt = select(cte.c.parent_id, cte.c.element_id)
+        rows = (await session.execute(stmt)).all()
+        return [(parent, element) for parent, element in rows]

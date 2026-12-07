@@ -1,6 +1,6 @@
 """DTO-схемы модуля members: строки иерархии."""
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from mdm.modules.members.schemas.member import GetMember
 
@@ -50,6 +50,16 @@ class GetChild(GetMember):
 
     agg_weight: float
     is_primary: bool
+
+
+class GetSubtreeNode(GetMember):
+    """Узел поддерева: элемент с **вложенными** детьми (nested-дерево).
+
+    Рекурсивная схема: ``children`` — прямые дети узла (каждый — такой же узел).
+    Порядок детей — по ``code`` (D-24). Лист — узел с пустым ``children``.
+    """
+
+    children: list["GetSubtreeNode"] = Field(default_factory=list)
 
 
 class GetParent(GetMember):
