@@ -5,6 +5,31 @@ from pydantic import BaseModel, ConfigDict, Field
 from mdm.modules.members.schemas.member import GetMember
 
 
+class AddChild(BaseModel):
+    """Узел для добавления нового элемента иерархии"""
+
+    parent_id: int
+    element_id: int
+    app_id: int
+    agg_weight: float = Field(ge=0.0, le=1.0)
+    is_primary: bool
+
+
+class AddChildRequest(BaseModel):
+    """Тело запроса на добавление ребёнка (``POST /members/{parent_id}/children``).
+
+    Родитель задаётся путём (``parent_id``); ``grandparent_id`` — родитель
+    родителя (вхождение родителя в дереве), нужен для проверки «shared — лист»
+    (FR-2.4). Для корневого родителя (нет входящего ребра) — ``None``.
+    """
+
+    element_id: int
+    app_id: int
+    agg_weight: float = Field(ge=0.0, le=1.0)
+    is_primary: bool
+    grandparent_id: int | None = None
+
+
 class GetHierarchyBase(BaseModel):
     """Плоское представление строки иерархии (id-ссылки и флаги)."""
 

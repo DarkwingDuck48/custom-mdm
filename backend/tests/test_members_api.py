@@ -8,3 +8,4 @@ def test_members_routes_registered() -> None:
 
     assert {"get", "post"} <= set(paths["/api/members"])
     assert {"get", "put", "delete"} <= set(paths["/api/members/{member_id}"])
+    assert "post" in paths["/api/members/{parent_id}/children"]

@@ -38,30 +38,31 @@
 | `get_roots`                        | корни приложения                             | repo + logic | FR-10.2 [M]        | ✅                     |
 | `get_children`                     | прямые дети (с `weight`, порядок по `code`)  | repo + logic | FR-10.2 [M]        | ✅                     |
 | `get_children_bulk`                | дети для пачки родителей (анти-N+1)          | repo + logic | FR-10.2 [M]        | ✅                     |
-| `get_siblings`                     | братья (для порядка в UI)                    | repo + logic | FR-2.3 [M]         | ✅                     |
+| `get_siblings`                     | братья (для порядка в UI); параметр — `Edge` | repo + logic | FR-2.3 [M]         | ✅                     |
 | `get_parents` (where-used)         | где ещё встроен элемент (primary/shared)     | repo + logic | FR-10.3 [S]        | ✅                     |
 | `get_depth` / `get_level`          | уровень/поколение (Essbase generation/level) | repo + logic | FR-2.3 [S]         | ✅ (open Q — issue #1) |
 | `has_children`                     | индикатор «▸» (есть ли дети)                 | repo + logic | FR-10.2 [S]        | ✅                     |
+| `has_primary_parent`               | есть ли primary-родитель (анти-дубль, FR-7)  | repo         | FR-7 [M]           | ✅                     |
 | `count_descendants`                | размер поддерева                             | repo + logic | FR-10.2 [S]        | ✅                     |
 | `get_subtree`                      | дерево целиком (nested) под экспорт/снапшот  | repo + logic | FR-5 [S] / FR-10.2 | ✅                     |
 
 ## 2. Целостность и валидация
 
-| Операция                     | Назначение                                 | Слой   | FR         | Статус                |
-| ---------------------------- | ------------------------------------------ | ------ | ---------- | --------------------- |
-| `validate_single_primary`    | один primary-родитель на (app, element)    | models | FR-7 [M]   | ✅ (частичный индекс) |
-| `validate_shared_is_leaf`    | shared-вхождение не имеет детей            | logic  | FR-2.4 [S] | ⬜                    |
-| `would_create_cycle`         | пре-проверка цикла при вставке/перемещении | logic  | FR-7 [M]   | ⬜                    |
-| `detect_cycle`               | найти существующие циклы                   | logic  | FR-7 [S]   | ⬜                    |
-| `check_orphans`              | элементы без родителя и не корни           | logic  | FR-7 [S]   | ⬜                    |
-| `check_sibling_order_unique` | уникальность порядка у братьев             | logic  | FR-7 [S]   | ⬜                    |
-| `validate_weight`            | вес в допустимом диапазоне/типе            | logic  | FR-7 [S]   | ⬜                    |
+| Операция                     | Назначение                                 | Слой           | FR         | Статус                     |
+| ---------------------------- | ------------------------------------------ | -------------- | ---------- | -------------------------- |
+| `validate_single_primary`    | один primary-родитель на (app, element)    | models + logic | FR-7 [M]   | ✅ (индекс + пре-проверка) |
+| `validate_shared_is_leaf`    | ребро родителя — не shared (`add_shared`)  | logic          | FR-2.4 [S] | ✅                         |
+| `would_create_cycle`         | пре-проверка цикла при вставке/перемещении | logic          | FR-7 [M]   | ⬜                         |
+| `detect_cycle`               | найти существующие циклы                   | logic          | FR-7 [S]   | ⬜                         |
+| `check_orphans`              | элементы без родителя и не корни           | logic          | FR-7 [S]   | ⬜                         |
+| `check_sibling_order_unique` | уникальность порядка у братьев             | logic          | FR-7 [S]   | ⬜                         |
+| `validate_weight`            | вес в допустимом диапазоне/типе            | logic          | FR-7 [S]   | ⬜                         |
 
 ## 3. Изменение структуры
 
 | Операция              | Назначение                                    | Слой  | FR           | Статус |
 | --------------------- | --------------------------------------------- | ----- | ------------ | ------ |
-| `add_child`           | создать связь (parent→child, weight, primary) | logic | FR-2.3 [M]   | ⬜     |
+| `add_child`           | создать связь (parent→child, weight, primary) | logic | FR-2.3 [M]   | ✅     |
 | `move_member`         | reparent (с проверкой цикла)                  | logic | FR-2.3/9 [M] | ⬜     |
 | `set_weight`          | изменить вес агрегации                        | logic | FR-2.3 [M]   | ⬜     |
 | `remove_relationship` | отвязать (detach)                             | logic | FR-2.3 [M]   | ⬜     |
@@ -97,6 +98,28 @@
 - **Правило слоёв.** Репозиторий возвращает только «сырые» id/глубины (одна
   модель); объединение с `Member` и правила — в `HierarchyService`
   (см. [07-modular-architecture.md](07-modular-architecture.md), §3).
+- **Схема `Edge`.** Пара концов связи (`parent_id`, `element_id`) —
+  `schemas/edge.py`. Служит для **унификации параметров** функций, работающих со
+  связью: вместо двух отдельных id передаём один объект — сразу видно, что это
+  ребро «родитель → элемент» (сейчас — `get_siblings`, `validate_shared_is_leaf`;
+  так же пойдут write-операции). Свойства связи (`is_primary`, `agg_weight`) в
+  схему **не** входят — это не полная форма `HierarchyOrm`; их берут из БД по
+  месту (D-26). Репозиторий по-прежнему отдаёт ORM/кортежи.
+- **Инвариант «shared — лист» (`validate_shared_is_leaf`).** Ключ для
+  `add_shared`: передаём ребро **родителя** (`grandparent → parent`, `Edge`) и
+  проверяем, что это ребро **не shared** (`is_primary`). Под shared-вхождение
+  вешать нельзя (shared — лист). Нарушение → `InvariantError` (HTTP 409).
+- **Транзакция в `add_child`.** Границу держит слой логики:
+  `HierarchyService.add_child` коммитит и при ошибке откатывает
+  (`do_commit=True`); репозиторий (`dml`) делает только `flush`. При
+  `do_commit=False` транзакцией управляет вызывающий — для составных сценариев.
+  Второй primary-родитель (FR-7) отсекается пре-проверкой `has_primary_parent` →
+  `AlreadyExistsError` (409), чтобы не ловить `IntegrityError` частичного индекса.
+- **API-эндпоинт `add_child`.** `POST /members/{parent_id}/children`
+  (`AddChildRequest` → `GetChild`). Родитель — в пути; `grandparent_id` —
+  вхождение родителя (`grandparent → parent`), по нему проверяется «shared —
+  лист»; для корня не передаётся. Отсутствие `grandparent_id` у не-корневого
+  родителя пропускает проверку — клиент обязан его присылать.
 - **Признак `is_primary`.** В DTO, где элемент возвращается как **ребёнок**
   (`GetChild`, `GetDescendant`), флаг описывает его вхождение под родителем.
   В `get_parents` результат — `GetParent`: здесь `is_primary` описывает вхождение

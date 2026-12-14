@@ -60,6 +60,10 @@
   common}` + `platform/` + `api/` + `workers/` + `main.py`.
 - Внутри модуля — папки: `models/`, `repositories/`, `logic/` + `api.py`, `public.py`
   (одна сущность — один файл).
+- Репозиторий одной сущности можно дробить по назначению: модули-реализации
+  (`reads`/`traversal` …) + класс-фасад с явными `async`-обёртками и неизменным
+  публичным интерфейсом; публичный API объявлен через `__all__`
+  (см. `docs/architecture/02-workspace.md`, §4).
 - `frontend/`: React SPA (JS, Vite). `deploy/` — compose/Dockerfile.
 - Правило зависимостей: `api → logic → models`; доступ к данным — только через
   `repositories` (без прямого обращения `logic` к БД).

@@ -11,7 +11,7 @@ from mdm.api import build_api_router
 from mdm.platform.config import get_settings
 from mdm.platform.db import dispose_engine
 from mdm.platform.redis import dispose_redis
-from mdm.shared.common.errors import AlreadyExistsError, NotFoundError
+from mdm.shared.common.errors import AlreadyExistsError, InvariantError, NotFoundError
 
 
 @asynccontextmanager
@@ -31,6 +31,12 @@ async def _handle_not_found(_request: Request, exc: Exception) -> JSONResponse:
 
 async def _handle_already_exists(_request: Request, exc: Exception) -> JSONResponse:
     """Доменная ошибка «уже существует» → HTTP 409."""
+
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+async def _handle_invariant(_request: Request, exc: Exception) -> JSONResponse:
+    """Нарушение доменного инварианта → HTTP 409."""
 
     return JSONResponse(status_code=409, content={"detail": str(exc)})
 
@@ -56,6 +62,7 @@ def create_app() -> FastAPI:
 
     app.add_exception_handler(NotFoundError, _handle_not_found)
     app.add_exception_handler(AlreadyExistsError, _handle_already_exists)
+    app.add_exception_handler(InvariantError, _handle_invariant)
 
     app.include_router(build_api_router(settings.api_prefix))
     return app

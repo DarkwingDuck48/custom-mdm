@@ -15,3 +15,7 @@ class NotFoundError(DomainError):
 
 class AlreadyExistsError(DomainError):
     """Нарушение уникальности: сущность с такими ключами уже существует."""
+
+
+class InvariantError(DomainError):
+    """Нарушение доменного инварианта (например, «shared-вхождение — лист»)."""

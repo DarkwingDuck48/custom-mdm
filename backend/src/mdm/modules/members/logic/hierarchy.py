@@ -10,7 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mdm.modules.members.repositories.hierarchy import HierarchyRepository
 from mdm.modules.members.repositories.member import MemberRepository
+from mdm.modules.members.schemas.edge import Edge
 from mdm.modules.members.schemas.hierarchy import (
+    AddChild,
     GetChild,
     GetDescendant,
     GetMemberDepth,
@@ -18,10 +20,51 @@ from mdm.modules.members.schemas.hierarchy import (
     GetSubtreeNode,
 )
 from mdm.modules.members.schemas.member import GetMember
-from mdm.shared.common.errors import NotFoundError
+from mdm.shared.common.errors import AlreadyExistsError, InvariantError, NotFoundError
 
 
 class HierarchyService:
+    @staticmethod
+    def _build_child(edge, member) -> GetChild:
+        """Собрать DTO ребёнка из строки связи и элемента (объединение моделей)."""
+        return GetChild(
+            agg_weight=edge.agg_weight,
+            is_primary=edge.is_primary,
+            **GetMember.model_validate(member).model_dump(),
+        )
+
+    @staticmethod
+    def _build_parent(edge, member) -> GetParent:
+        """Собрать DTO родителя из строки связи и элемента (объединение моделей)."""
+        return GetParent(
+            agg_weight=edge.agg_weight,
+            is_primary=edge.is_primary,
+            **GetMember.model_validate(member).model_dump(),
+        )
+
+    @classmethod
+    def _build_subtree_node(
+        cls, member, children_map, by_id, ancestors
+    ) -> GetSubtreeNode:
+        """Рекурсивно собрать узел поддерева из ребра-карты (с защитой от циклов).
+
+        ``children_map``: ``parent_id → [child_id, ...]``; ``by_id``: индекс
+        элементов; ``ancestors`` — id на текущем пути (чтобы цикл в данных не
+        привёл к бесконечной рекурсии).
+        """
+        node = GetSubtreeNode(**GetMember.model_validate(member).model_dump())
+        if member.id in ancestors:
+            return node
+        next_ancestors = ancestors | {member.id}
+        for child_id in children_map.get(member.id, ()):
+            child = by_id.get(child_id)
+            if child is None:
+                continue
+            node.children.append(
+                cls._build_subtree_node(child, children_map, by_id, next_ancestors)
+            )
+        return node
+
     @classmethod
     async def _with_depth(
         cls, session: AsyncSession, pairs: list[tuple[int, int]]
@@ -106,20 +149,22 @@ class HierarchyService:
 
     @classmethod
     async def get_siblings(
-        cls, session: AsyncSession, element_id: int, parent_id: int, app_id: int
+        cls, session: AsyncSession, edge: Edge, app_id: int
     ) -> list[GetChild]:
-        """Братья элемента — другие дети того же родителя (порядок — по `code`)."""
-        edges = await HierarchyRepository.get_siblings(
-            session, element_id, parent_id, app_id
-        )
+        """Братья связи `edge` — другие дети того же родителя (порядок — по `code`).
+
+        ``edge`` — ребро (родитель → элемент); возвращаются прочие дети того же
+        родителя, без самого элемента.
+        """
+        edges = await HierarchyRepository.get_siblings(session, edge, app_id)
         members = await MemberRepository.get_by_ids(
-            session, [edge.element_id for edge in edges]
+            session, [sibling.element_id for sibling in edges]
         )
         by_id = {member.id: member for member in members}
         children = [
-            cls._build_child(edge, by_id[edge.element_id])
-            for edge in edges
-            if edge.element_id in by_id
+            cls._build_child(sibling, by_id[sibling.element_id])
+            for sibling in edges
+            if sibling.element_id in by_id
         ]
         children.sort(key=lambda child: child.code)
         return children
@@ -307,43 +352,90 @@ class HierarchyService:
             children.sort(key=lambda child: child.code)
         return grouped
 
-    @staticmethod
-    def _build_child(edge, member) -> GetChild:
-        """Собрать DTO ребёнка из строки связи и элемента (объединение моделей)."""
-        return GetChild(
-            agg_weight=edge.agg_weight,
-            is_primary=edge.is_primary,
-            **GetMember.model_validate(member).model_dump(),
-        )
-
-    @staticmethod
-    def _build_parent(edge, member) -> GetParent:
-        """Собрать DTO родителя из строки связи и элемента (объединение моделей)."""
-        return GetParent(
-            agg_weight=edge.agg_weight,
-            is_primary=edge.is_primary,
-            **GetMember.model_validate(member).model_dump(),
-        )
+    # --- Валидация целостности ---
 
     @classmethod
-    def _build_subtree_node(
-        cls, member, children_map, by_id, ancestors
-    ) -> GetSubtreeNode:
-        """Рекурсивно собрать узел поддерева из ребра-карты (с защитой от циклов).
+    async def validate_shared_is_leaf(
+        cls, session: AsyncSession, app_id: int, parent_edge: Edge | None
+    ) -> None:
+        """Инвариант «shared — лист» (FR-2.4) для ``add_child``/``add_shared``.
 
-        ``children_map``: ``parent_id → [child_id, ...]``; ``by_id``: индекс
-        элементов; ``ancestors`` — id на текущем пути (чтобы цикл в данных не
-        привёл к бесконечной рекурсии).
+        ``parent_edge`` — ребро **родителя** (``grandparent → parent``), под
+        которое добавляем элемент. Проверяем, что это ребро **не shared**
+        (``is_primary``): shared-вхождение — лист, вешать под него нельзя.
+
+        ``parent_edge is None`` или ребра нет в БД (родитель — корень, без
+        входящего ребра) — shared-признака нет, пропускаем.
+
+        Нарушение → ``InvariantError`` (HTTP 409).
         """
-        node = GetSubtreeNode(**GetMember.model_validate(member).model_dump())
-        if member.id in ancestors:
-            return node
-        next_ancestors = ancestors | {member.id}
-        for child_id in children_map.get(member.id, ()):
-            child = by_id.get(child_id)
-            if child is None:
-                continue
-            node.children.append(
-                cls._build_subtree_node(child, children_map, by_id, next_ancestors)
+        if parent_edge is None:
+            return
+        placement = await HierarchyRepository.get_edge(session, parent_edge, app_id)
+        if placement is not None and not placement.is_primary:
+            raise InvariantError(
+                "Cannot nest under a shared edge: a shared occurrence must be a leaf"
             )
-        return node
+
+    @classmethod
+    async def add_child(
+        cls,
+        session: AsyncSession,
+        parent_edge: Edge | None,
+        child: AddChild,
+        *,
+        do_commit: bool = True,
+    ) -> GetChild:
+        """Добавить связь ``parent → child`` и вернуть DTO добавленного ребёнка.
+
+        ``parent_edge`` — вхождение **родителя** (``grandparent → parent``): по
+        нему определяем, не является ли родитель shared-вхождением. ``None`` —
+        родитель корневой (нет входящего ребра). Проверки до записи:
+
+        - ``parent_edge.element_id`` (если задан) совпадает с ``child.parent_id``;
+        - родитель существует (иначе FK-ошибка при вставке);
+        - «shared — лист» (FR-2.4, ``validate_shared_is_leaf``): под shared-
+          вхождение вешать нельзя — ни shared-, ни primary-ребёнка;
+        - у элемента нет primary-родителя (FR-7), если ``child.is_primary``.
+
+        ``do_commit``: ``True`` — закрыть транзакцию здесь (``commit``; при ошибке
+        — ``rollback``); ``False`` — транзакцией управляет вызывающий (составные
+        сценарии). Репозиторий делает только ``flush`` (см. ``dml.add_child``).
+        """
+        if parent_edge is not None and parent_edge.element_id != child.parent_id:
+            raise InvariantError(
+                f"Parent from edge ({parent_edge.element_id}) does not match "
+                f"child.parent_id ({child.parent_id})"
+            )
+
+        # Родитель должен существовать: иначе FK-ошибка при вставке (HTTP 500).
+        if await MemberRepository.get_by_id(session, child.parent_id) is None:
+            raise NotFoundError(f"Parent member {child.parent_id} not found")
+
+        # Инвариант «shared — лист» (FR-2.4).
+        await cls.validate_shared_is_leaf(session, child.app_id, parent_edge)
+
+        # Один primary-родитель на (app, element): пре-проверка вместо ловли
+        # IntegrityError частичного индекса ``uq_hierarchy_element_primary``.
+        if child.is_primary and await HierarchyRepository.has_primary_parent(
+            session, child.element_id, child.app_id
+        ):
+            raise AlreadyExistsError(
+                f"Element {child.element_id} already has a primary parent "
+                f"in application {child.app_id}"
+            )
+
+        try:
+            edge = await HierarchyRepository.add_child(session, child)
+            member = await MemberRepository.get_by_id(session, edge.element_id)
+            if member is None:
+                raise NotFoundError(f"Member {edge.element_id} not found")
+            if do_commit:
+                await session.commit()
+        except Exception:
+            # Откатываем только свою транзакцию: при ``do_commit=False`` её ведёт
+            # вызывающий — рушить его незакоммиченную работу нельзя.
+            if do_commit:
+                await session.rollback()
+            raise
+        return cls._build_child(edge, member)
