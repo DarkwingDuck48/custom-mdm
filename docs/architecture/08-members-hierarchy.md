@@ -35,7 +35,7 @@
 | `get_descendants`                  | поддерево вниз (member_id + depth)           | repo + logic | FR-10.2 [M]        | ✅                     |
 | `get_ancestors`                    | путь вверх от узла (member_id+parent_id)     | repo + logic | FR-10.2 [M]        | ✅                     |
 | `get_base_elements`                | листья поддерева `parent_id`                 | repo + logic | FR-10.2 [M]        | ✅                     |
-| `get_roots`                        | корни приложения                             | repo + logic | FR-10.2 [M]        | ✅                     |
+| `get_roots`                        | корни приложения (от членства)               | repo + logic | FR-10.2 [M]        | ✅                     |
 | `get_children`                     | прямые дети (с `weight`, порядок по `code`)  | repo + logic | FR-10.2 [M]        | ✅                     |
 | `get_children_bulk`                | дети для пачки родителей (анти-N+1)          | repo + logic | FR-10.2 [M]        | ✅                     |
 | `get_siblings`                     | братья (для порядка в UI); параметр — `Edge` | repo + logic | FR-2.3 [M]         | ✅                     |
@@ -120,6 +120,13 @@
   вхождение родителя (`grandparent → parent`), по нему проверяется «shared —
   лист»; для корня не передаётся. Отсутствие `grandparent_id` у не-корневого
   родителя пропускает проверку — клиент обязан его присылать.
+- **Гвард «ребро ⇒ членство».** `add_child` требует, чтобы **оба конца** были
+  членами приложения (`Membership`) — иначе `InvariantError` (409). Элемент
+  создаётся сразу с 1+ приложением (`CreateMember.app_ids`, `MemberService`).
+- **API (members/membership).** Иерархия: `POST /members/{parent_id}/children`.
+  Членство: `POST`/`GET`/`DELETE /members/{element_id}/applications`
+  (`{app_id}`). App-центрично: `GET /applications/{app_id}/members`,
+  `GET /applications/{app_id}/roots`.
 - **Признак `is_primary`.** В DTO, где элемент возвращается как **ребёнок**
   (`GetChild`, `GetDescendant`), флаг описывает его вхождение под родителем.
   В `get_parents` результат — `GetParent`: здесь `is_primary` описывает вхождение
@@ -142,8 +149,10 @@
   D-7); зона видимости по скоупу (FR-12.3). Для `move` не нужен — перемещение
   ветви меняет лишь `parent_id` верхнего узла. Вызывать по требованию, не для
   каждого узла. Считает уникальные элементы (`DISTINCT`), как `get_base_elements`.
-- **Корни/листья** выражаются разностью множеств в рамках `app_id`:
-  корни — `parent_id` ∉ `element_id`; листья — `element_id` ∉ `parent_id`.
+- **Корни/листья** выражаются разностью множеств в рамках `app_id`. Корни —
+  членство приложения ∖ дети (`element_id` рёбер): элемент приложения без
+  родителя. Основа — членство (`Membership`, FR-2.4/app-scope), поэтому корень
+  виден и **без детей**. Листья — `element_id` ∉ `parent_id`.
 - **Производительность** (по мере роста объёмов): closure table / materialized
   path, кэш поддерева в Redis (D-21). См. риски RM-1 в
   [../requirements/02-domain-model.md](../requirements/02-domain-model.md).

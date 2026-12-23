@@ -7,9 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mdm.modules.members.logic.hierarchy import HierarchyService
 from mdm.modules.members.logic.member import MemberService
+from mdm.modules.members.logic.membership import MembershipService
 from mdm.modules.members.schemas.edge import Edge
 from mdm.modules.members.schemas.hierarchy import AddChild, AddChildRequest, GetChild
 from mdm.modules.members.schemas.member import CreateMember, GetMember, UpdateMember
+from mdm.modules.members.schemas.membership import AddMembership, Membership
 from mdm.platform.db import get_session
 
 router = APIRouter(prefix="/members", tags=["members"])
@@ -86,3 +88,60 @@ async def add_child(
         is_primary=data.is_primary,
     )
     return await HierarchyService.add_child(session, parent_edge, child)
+
+
+# --- Членство элемента в приложении (share/unshare) ---
+
+
+@router.post(
+    "/{element_id}/applications",
+    response_model=Membership,
+    status_code=status.HTTP_201_CREATED,
+)
+async def share_member(
+    element_id: int, data: AddMembership, session: SessionDep
+) -> Membership:
+    """Включить элемент ``element_id`` в приложение ``data.app_id``."""
+
+    return await MembershipService.add_membership(
+        session, Membership(app_id=data.app_id, element_id=element_id)
+    )
+
+
+@router.delete(
+    "/{element_id}/applications/{app_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def unshare_member(element_id: int, app_id: int, session: SessionDep) -> None:
+    """Убрать элемент ``element_id`` из приложения ``app_id`` (если он там был)."""
+
+    await MembershipService.delete_membership(
+        session, Membership(app_id=app_id, element_id=element_id)
+    )
+
+
+@router.get("/{element_id}/applications", response_model=list[Membership])
+async def get_member_applications(
+    element_id: int, session: SessionDep
+) -> list[Membership]:
+    """Приложения, в которые включён элемент."""
+
+    return await MembershipService.get_member_applications(session, element_id)
+
+
+# --- App-центричные выборки (отдельный роутер) ---
+
+applications_router = APIRouter(prefix="/applications", tags=["applications"])
+
+
+@applications_router.get("/{app_id}/members", response_model=list[Membership])
+async def get_application_members(app_id: int, session: SessionDep) -> list[Membership]:
+    """Элементы, включённые в приложение (членство)."""
+
+    return await MembershipService.get_application_members(session, app_id)
+
+
+@applications_router.get("/{app_id}/roots", response_model=list[GetMember])
+async def get_application_roots(app_id: int, session: SessionDep) -> list[GetMember]:
+    """Корни дерева приложения — элементы без родителя (в т.ч. без детей)."""
+
+    return await HierarchyService.get_roots(session, app_id)

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mdm.modules.members.repositories.hierarchy import HierarchyRepository
 from mdm.modules.members.repositories.member import MemberRepository
+from mdm.modules.members.repositories.membership import MembershipRepository
 from mdm.modules.members.schemas.edge import Edge
 from mdm.modules.members.schemas.hierarchy import (
     AddChild,
@@ -134,14 +135,24 @@ class HierarchyService:
 
     @classmethod
     async def get_roots(cls, session: AsyncSession, app_id: int) -> list[GetMember]:
-        """Элементы-корни в приложении"""
-        ids = await HierarchyRepository.get_roots(session, app_id)
-        members = await MemberRepository.get_by_ids(session, ids)
+        """Корни приложения — элементы, входящие в приложение (членство), но не
+        являющиеся чьим-либо ребёнком. Порядок — по ``code`` (D-24).
+
+        Основа — членство (``MembershipRepository``), а не «есть дети»: так корень
+        виден и до появления первого ребёнка. Разность множеств считается здесь —
+        репозитории остаются однмодельными.
+        """
+        member_ids = await MembershipRepository.get_application_member_ids(
+            session, app_id
+        )
+        child_ids = set(await HierarchyRepository.get_child_ids(session, app_id))
+        root_ids = [member_id for member_id in member_ids if member_id not in child_ids]
+        members = await MemberRepository.get_by_ids(session, root_ids)
         by_id = {member.id: member for member in members}
         return sorted(
             (
                 GetMember.model_validate(by_id[member_id])
-                for member_id in ids
+                for member_id in root_ids
                 if member_id in by_id
             ),
             key=lambda member: member.code,
@@ -394,6 +405,7 @@ class HierarchyService:
 
         - ``parent_edge.element_id`` (если задан) совпадает с ``child.parent_id``;
         - родитель существует (иначе FK-ошибка при вставке);
+        - оба конца — члены приложения ``app_id`` (инвариант «ребро ⇒ членство»);
         - «shared — лист» (FR-2.4, ``validate_shared_is_leaf``): под shared-
           вхождение вешать нельзя — ни shared-, ни primary-ребёнка;
         - у элемента нет primary-родителя (FR-7), если ``child.is_primary``.
@@ -411,6 +423,22 @@ class HierarchyService:
         # Родитель должен существовать: иначе FK-ошибка при вставке (HTTP 500).
         if await MemberRepository.get_by_id(session, child.parent_id) is None:
             raise NotFoundError(f"Parent member {child.parent_id} not found")
+
+        # Инвариант «ребро ⇒ членство»: оба конца должны входить в приложение.
+        if not await MembershipRepository.exists(
+            session, child.app_id, child.parent_id
+        ):
+            raise InvariantError(
+                f"Parent {child.parent_id} is not a member of application "
+                f"{child.app_id}"
+            )
+        if not await MembershipRepository.exists(
+            session, child.app_id, child.element_id
+        ):
+            raise InvariantError(
+                f"Element {child.element_id} is not a member of application "
+                f"{child.app_id}"
+            )
 
         # Инвариант «shared — лист» (FR-2.4).
         await cls.validate_shared_is_leaf(session, child.app_id, parent_edge)

@@ -29,10 +29,15 @@ class GetMemberWithAttrs(GetMember):
 
 
 class CreateMember(BaseModel):
-    """Данные для создания элемента."""
+    """Данные для создания элемента.
+
+    ``app_ids`` — приложения, в которые сразу включается элемент (минимум одно):
+    элемент без приложения в модели не существует (см. ``MembershipService``).
+    """
 
     code: str = Field(min_length=1, max_length=80)
     description: str = Field(min_length=1, max_length=200)
+    app_ids: list[int] = Field(min_length=1)
 
 
 class UpdateMember(BaseModel):

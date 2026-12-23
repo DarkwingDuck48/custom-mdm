@@ -38,10 +38,14 @@ class MemberRepository:
     async def create(
         cls, session: AsyncSession, *, code: str, description: str
     ) -> MemberOrm:
+        """Добавить элемент (INSERT + ``flush``, без коммита).
+
+        Коммит — на стороне вызывающего: создание элемента и его членств должно
+        быть одной транзакцией (см. ``MemberService.create``).
+        """
         member = MemberOrm(code=code, description=description)
         session.add(member)
-        await session.commit()
-        await session.refresh(member)
+        await session.flush()
         return member
 
     @classmethod
@@ -62,8 +66,7 @@ class MemberRepository:
         if description is not None:
             member.description = description
 
-        await session.commit()
-        await session.refresh(member)
+        await session.flush()
         return member
 
     @classmethod
@@ -73,5 +76,5 @@ class MemberRepository:
             return False
 
         await session.delete(member)
-        await session.commit()
+        await session.flush()
         return True

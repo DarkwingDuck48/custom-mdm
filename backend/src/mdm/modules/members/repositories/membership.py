@@ -1,3 +1,9 @@
+"""Репозиторий Membership: доступ к данным (SQLAlchemy здесь и только здесь).
+
+Единственная модель — ``MembershipOrm``. ``session`` передаётся явным аргументом;
+коммит — снаружи (в логике), здесь только ``flush``.
+"""
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +16,7 @@ class MembershipRepository:
     async def get_element_memberships(
         cls, session: AsyncSession, element_id: int
     ) -> list[MembershipOrm]:
+        """Членства элемента (в каких приложениях он присутствует)."""
         stmt = select(MembershipOrm).where(MembershipOrm.element_id == element_id)
         return list((await session.execute(stmt)).scalars().all())
 
@@ -17,34 +24,56 @@ class MembershipRepository:
     async def get_application_members(
         cls, session: AsyncSession, app_id: int
     ) -> list[MembershipOrm]:
+        """Членства приложения (какие элементы в него входят)."""
         stmt = select(MembershipOrm).where(MembershipOrm.app_id == app_id)
         return list((await session.execute(stmt)).scalars().all())
 
     @classmethod
-    async def check_application_membership(
-        cls, session: AsyncSession, app_id: int, element_id: int
-    ) -> bool:
+    async def get_application_member_ids(
+        cls, session: AsyncSession, app_id: int
+    ) -> list[int]:
+        """id элементов, входящих в приложение (членство)."""
+        stmt = (
+            select(MembershipOrm.element_id)
+            .where(MembershipOrm.app_id == app_id)
+            .order_by(MembershipOrm.element_id)
+        )
+        return list((await session.execute(stmt)).scalars().all())
+
+    @classmethod
+    async def exists(cls, session: AsyncSession, app_id: int, element_id: int) -> bool:
+        """Есть ли членство ``(app_id, element_id)``."""
         stmt = select(MembershipOrm).where(
             MembershipOrm.app_id == app_id, MembershipOrm.element_id == element_id
         )
-        result = (await session.execute(stmt)).scalar_one_or_none()
-
-        return result is None
+        return (await session.execute(stmt)).first() is not None
 
     @classmethod
     async def create(
         cls, session: AsyncSession, app_id: int, element_id: int
     ) -> MembershipOrm:
-        if await cls.check_application_membership(session, app_id, element_id):
-            raise AlreadyExistsError(f"Membership exist for {element_id} in {app_id}")
+        """Добавить членство (INSERT + ``flush``, без коммита)."""
+        if await cls.exists(session, app_id, element_id):
+            raise AlreadyExistsError(
+                f"Membership already exists for element {element_id} in app {app_id}"
+            )
         membership = MembershipOrm(app_id=app_id, element_id=element_id)
         session.add(membership)
         await session.flush()
         return membership
 
     @classmethod
-    async def delete(cls, session: AsyncSession, app_id: int, element_id: int):
-        """Удаление членства элемента в приложении. Не обрабатываем ситуацию, если элемента нет в приложении"""
-        if await cls.check_application_membership(session, app_id, element_id):
-            membership = MembershipOrm(app_id=app_id, element_id=element_id)
-            await session.delete(membership)
+    async def delete(cls, session: AsyncSession, app_id: int, element_id: int) -> bool:
+        """Удалить членство, если оно есть. ``False`` — членства не было."""
+        membership = (
+            await session.execute(
+                select(MembershipOrm).where(
+                    MembershipOrm.app_id == app_id,
+                    MembershipOrm.element_id == element_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if membership is None:
+            return False
+        await session.delete(membership)
+        return True

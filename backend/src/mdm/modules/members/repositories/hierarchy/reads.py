@@ -96,17 +96,19 @@ async def get_parents(
     return list((await session.execute(stmt)).scalars().all())
 
 
-async def get_roots(session: AsyncSession, app_id: int) -> list[int]:
-    """id корней (элементов, у которых нет родителей, но есть дочерние).
-    Возвращаем только id таких элементов, информацию по элементу подгружает слой логики"""
-    children = select(HierarchyOrm.element_id).where(HierarchyOrm.app_id == app_id)
-    stmt = (
-        select(HierarchyOrm.parent_id)
-        .where(HierarchyOrm.app_id == app_id, HierarchyOrm.parent_id.not_in(children))
-        .distinct()
-        .order_by(HierarchyOrm.parent_id)
-    )
+async def get_child_ids(session: AsyncSession, app_id: int) -> list[int]:
+    """id всех элементов-детей приложения: ``element_id`` рёбер с данным ``app_id``.
 
+    Нужен слою логики для вычисления корней (членство приложения минус множество
+    детей — см. ``HierarchyService.get_roots``). Возвращаются только id; элементы
+    подгружает слой логики.
+    """
+    stmt = (
+        select(HierarchyOrm.element_id)
+        .where(HierarchyOrm.app_id == app_id)
+        .distinct()
+        .order_by(HierarchyOrm.element_id)
+    )
     return list((await session.execute(stmt)).scalars().all())
 
 

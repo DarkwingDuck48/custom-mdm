@@ -8,3 +8,9 @@ class Membership(BaseModel):
     element_id: int
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class AddMembership(BaseModel):
+    """Тело запроса: включить элемент в приложение (``element_id`` — в пути)."""
+
+    app_id: int

@@ -80,9 +80,9 @@ class HierarchyRepository:
         return await reads.get_parents(session, element_id, app_id)
 
     @classmethod
-    async def get_roots(cls, session: AsyncSession, app_id: int) -> list[int]:
-        """id корней приложения (нет родителей, но есть дети)."""
-        return await reads.get_roots(session, app_id)
+    async def get_child_ids(cls, session: AsyncSession, app_id: int) -> list[int]:
+        """id всех элементов-детей приложения (``element_id`` рёбер приложения)."""
+        return await reads.get_child_ids(session, app_id)
 
     @classmethod
     async def get_siblings(

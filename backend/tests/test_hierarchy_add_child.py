@@ -1,7 +1,6 @@
 """``HierarchyService.add_child``: валидации, запись, транзакция и сборка DTO.
 
-Реальная БД не нужна: репозитории и сессия подменяются заглушками
-(как в ``test_hierarchy_validation``).
+Реальная БД не нужна: репозитории и сессия подменяются заглушками.
 """
 
 from types import SimpleNamespace
@@ -13,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from mdm.modules.members.logic.hierarchy import HierarchyService
 from mdm.modules.members.repositories.hierarchy import HierarchyRepository
 from mdm.modules.members.repositories.member import MemberRepository
+from mdm.modules.members.repositories.membership import MembershipRepository
 from mdm.modules.members.schemas.edge import Edge
 from mdm.modules.members.schemas.hierarchy import AddChild
 from mdm.shared.common.errors import (
@@ -48,15 +48,20 @@ def _child(**overrides: object) -> AddChild:
         "is_primary": True,
     }
     kwargs.update(overrides)
-    return AddChild(**kwargs)
+    return AddChild(**kwargs)  # pyright: ignore[reportArgumentType]
 
 
 async def _member(session: AsyncSession, member_id: int) -> SimpleNamespace:
     return SimpleNamespace(id=member_id, code="C", description="c")
 
 
-def _patch_common(monkeypatch: pytest.MonkeyPatch) -> dict[str, bool]:
-    """Заглушить чтения/запись; вернуть флаги вызовов."""
+def _patch_common(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    in_app: bool = True,
+    has_primary: bool = False,
+) -> dict[str, bool]:
+    """Заглушить успешные чтения/запись; вернуть флаги вызовов."""
     calls: dict[str, bool] = {}
 
     async def fake_validate(
@@ -64,11 +69,16 @@ def _patch_common(monkeypatch: pytest.MonkeyPatch) -> dict[str, bool]:
     ) -> None:
         return None
 
+    async def fake_member_in_app(
+        session: AsyncSession, app_id: int, element_id: int
+    ) -> bool:
+        return in_app
+
     async def fake_has_primary(
         session: AsyncSession, element_id: int, app_id: int
     ) -> bool:
         calls["checked_primary"] = True
-        return False
+        return has_primary
 
     async def fake_add_child(session: AsyncSession, child: AddChild) -> SimpleNamespace:
         calls["inserted"] = True
@@ -79,6 +89,7 @@ def _patch_common(monkeypatch: pytest.MonkeyPatch) -> dict[str, bool]:
         )
 
     monkeypatch.setattr(HierarchyService, "validate_shared_is_leaf", fake_validate)
+    monkeypatch.setattr(MembershipRepository, "exists", fake_member_in_app)
     monkeypatch.setattr(HierarchyRepository, "has_primary_parent", fake_has_primary)
     monkeypatch.setattr(HierarchyRepository, "add_child", fake_add_child)
     # Элемент родителя и элемент-ребёнок «существуют».
@@ -94,7 +105,6 @@ async def test_returns_child_dto(monkeypatch: pytest.MonkeyPatch) -> None:
         cast(AsyncSession, session), _PARENT_EDGE, _child()
     )
 
-    # DTO собран из ребра (+ элемент); primary-родитель проверен; транзакция закрыта.
     assert (child.id, child.code) == (30, "C")
     assert (child.agg_weight, child.is_primary) == (1.0, True)
     assert calls.get("checked_primary") is True
@@ -123,13 +133,11 @@ async def test_do_commit_false_leaves_transaction(
         cast(AsyncSession, session), _PARENT_EDGE, _child(), do_commit=False
     )
 
-    # Транзакцией управляет вызывающий — коммит/rollback не трогаем.
     assert session.committed is False
     assert session.rolled_back is False
 
 
 async def test_rejects_parent_mismatch() -> None:
-    # parent_edge.element_id (20) не совпадает с child.parent_id → 409, без записи.
     with pytest.raises(InvariantError):
         await HierarchyService.add_child(
             cast(AsyncSession, _FakeSession()), _PARENT_EDGE, _child(parent_id=99)
@@ -137,7 +145,7 @@ async def test_rejects_parent_mismatch() -> None:
 
 
 async def test_rejects_missing_parent(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Пункт D: несуществующий родитель → 404, а не FK-ошибка (500)."""
+    """Несуществующий родитель → 404, а не FK-ошибка (500)."""
 
     async def fake_member(session: AsyncSession, member_id: int) -> None:
         return None
@@ -150,11 +158,47 @@ async def test_rejects_missing_parent(monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
 
+async def test_rejects_parent_not_in_application(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Инвариант «ребро ⇒ членство»: родитель не входит в приложение."""
+    _patch_common(monkeypatch, in_app=False)
+
+    with pytest.raises(InvariantError):
+        await HierarchyService.add_child(
+            cast(AsyncSession, _FakeSession()), _PARENT_EDGE, _child()
+        )
+
+
+async def test_rejects_child_not_in_application(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Инвариант «ребро ⇒ членство»: ребёнок не входит в приложение."""
+
+    async def fake_member_in_app(
+        session: AsyncSession, app_id: int, element_id: int
+    ) -> bool:
+        return element_id == 20  # родитель — член, ребёнок (30) — нет
+
+    monkeypatch.setattr(MemberRepository, "get_by_id", _member)
+    monkeypatch.setattr(MembershipRepository, "exists", fake_member_in_app)
+
+    with pytest.raises(InvariantError):
+        await HierarchyService.add_child(
+            cast(AsyncSession, _FakeSession()), _PARENT_EDGE, _child()
+        )
+
+
 async def test_rejects_primary_child_under_shared_parent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Инвариант «shared — лист» (FR-2.4): вешать нельзя даже primary-ребёнка."""
     calls: dict[str, bool] = {}
+
+    async def fake_member_in_app(
+        session: AsyncSession, app_id: int, element_id: int
+    ) -> bool:
+        return True
 
     async def fake_get_edge(
         session: AsyncSession, edge: Edge, app_id: int
@@ -165,7 +209,9 @@ async def test_rejects_primary_child_under_shared_parent(
         calls["inserted"] = True
         return SimpleNamespace(element_id=child.element_id)
 
+    # Проверка shared — реальная (``get_edge`` отдаёт shared-ребро).
     monkeypatch.setattr(MemberRepository, "get_by_id", _member)
+    monkeypatch.setattr(MembershipRepository, "exists", fake_member_in_app)
     monkeypatch.setattr(HierarchyRepository, "get_edge", fake_get_edge)
     monkeypatch.setattr(HierarchyRepository, "add_child", fake_add_child)
 
@@ -181,23 +227,11 @@ async def test_rejects_second_primary_parent(monkeypatch: pytest.MonkeyPatch) ->
     """Второй primary-родитель (FR-7) → конфликт, без попытки вставки."""
     calls: dict[str, bool] = {}
 
-    async def fake_validate(
-        session: AsyncSession, app_id: int, parent_edge: Edge | None
-    ) -> None:
-        return None
-
-    async def fake_has_primary(
-        session: AsyncSession, element_id: int, app_id: int
-    ) -> bool:
-        return True
-
     async def fake_add_child(session: AsyncSession, child: AddChild) -> SimpleNamespace:
         calls["inserted"] = True
         return SimpleNamespace(element_id=child.element_id)
 
-    monkeypatch.setattr(HierarchyService, "validate_shared_is_leaf", fake_validate)
-    monkeypatch.setattr(MemberRepository, "get_by_id", _member)
-    monkeypatch.setattr(HierarchyRepository, "has_primary_parent", fake_has_primary)
+    _patch_common(monkeypatch, has_primary=True)
     monkeypatch.setattr(HierarchyRepository, "add_child", fake_add_child)
 
     with pytest.raises(AlreadyExistsError):
@@ -209,22 +243,10 @@ async def test_rejects_second_primary_parent(monkeypatch: pytest.MonkeyPatch) ->
 
 
 async def test_rolls_back_on_write_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_validate(
-        session: AsyncSession, app_id: int, parent_edge: Edge | None
-    ) -> None:
-        return None
-
-    async def fake_has_primary(
-        session: AsyncSession, element_id: int, app_id: int
-    ) -> bool:
-        return False
-
     async def fake_add_child(session: AsyncSession, child: AddChild) -> SimpleNamespace:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(HierarchyService, "validate_shared_is_leaf", fake_validate)
-    monkeypatch.setattr(MemberRepository, "get_by_id", _member)
-    monkeypatch.setattr(HierarchyRepository, "has_primary_parent", fake_has_primary)
+    _patch_common(monkeypatch)
     monkeypatch.setattr(HierarchyRepository, "add_child", fake_add_child)
 
     session = _FakeSession()
@@ -233,6 +255,5 @@ async def test_rolls_back_on_write_error(monkeypatch: pytest.MonkeyPatch) -> Non
             cast(AsyncSession, session), _PARENT_EDGE, _child()
         )
 
-    # Ошибка на записи → откат своей транзакции, коммита нет.
     assert session.rolled_back is True
     assert session.committed is False
