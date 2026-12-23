@@ -133,9 +133,9 @@ async def get_member_applications(
 applications_router = APIRouter(prefix="/applications", tags=["applications"])
 
 
-@applications_router.get("/{app_id}/members", response_model=list[Membership])
-async def get_application_members(app_id: int, session: SessionDep) -> list[Membership]:
-    """Элементы, включённые в приложение (членство)."""
+@applications_router.get("/{app_id}/members", response_model=list[GetMember])
+async def get_application_members(app_id: int, session: SessionDep) -> list[GetMember]:
+    """Элементы, включённые в приложение (развёрнутые, порядок по ``code``)."""
 
     return await MembershipService.get_application_members(session, app_id)
 

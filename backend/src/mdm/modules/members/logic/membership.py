@@ -8,7 +8,9 @@
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mdm.modules.members.repositories.member import MemberRepository
 from mdm.modules.members.repositories.membership import MembershipRepository
+from mdm.modules.members.schemas.member import GetMember
 from mdm.modules.members.schemas.membership import Membership
 
 
@@ -16,12 +18,21 @@ class MembershipService:
     @classmethod
     async def get_application_members(
         cls, session: AsyncSession, app_id: int
-    ) -> list[Membership]:
-        """Членства приложения (какие элементы в него входят)."""
-        memberships = await MembershipRepository.get_application_members(
+    ) -> list[GetMember]:
+        """Элементы приложения (развёрнутые), порядок — по `code`."""
+        member_ids = await MembershipRepository.get_application_member_ids(
             session, app_id
         )
-        return [Membership.model_validate(membership) for membership in memberships]
+        members = await MemberRepository.get_by_ids(session, member_ids)
+        by_id = {member.id: member for member in members}
+        return sorted(
+            (
+                GetMember.model_validate(by_id[member_id])
+                for member_id in member_ids
+                if member_id in by_id
+            ),
+            key=lambda member: member.code,
+        )
 
     @classmethod
     async def get_member_applications(

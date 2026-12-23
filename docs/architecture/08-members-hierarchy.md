@@ -125,8 +125,8 @@
   создаётся сразу с 1+ приложением (`CreateMember.app_ids`, `MemberService`).
 - **API (members/membership).** Иерархия: `POST /members/{parent_id}/children`.
   Членство: `POST`/`GET`/`DELETE /members/{element_id}/applications`
-  (`{app_id}`). App-центрично: `GET /applications/{app_id}/members`,
-  `GET /applications/{app_id}/roots`.
+  (`{app_id}`). App-центрично: `GET /applications/{app_id}/members`
+  (развёрнутые `GetMember`), `GET /applications/{app_id}/roots`.
 - **Признак `is_primary`.** В DTO, где элемент возвращается как **ребёнок**
   (`GetChild`, `GetDescendant`), флаг описывает его вхождение под родителем.
   В `get_parents` результат — `GetParent`: здесь `is_primary` описывает вхождение
